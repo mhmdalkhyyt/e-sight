@@ -1,12 +1,20 @@
 # person-detection Specification
 
 ## Purpose
-Find pedestrians in each camera frame and turn every accepted detection into a horizontal position for the LED HUD. Describes the behavior of `code/detection.py` on master (gen2).
+Find pedestrians in each camera frame and turn every accepted detection into a horizontal position for the LED HUD. Describes `code/detection.py`, `code/detector.py` and `code/camera.py` on master.
 
 ## Requirements
 
 ### Requirement: Frame source
 The system SHALL read frames with OpenCV from the source in `camera.source`, which is a camera index or a video file path, and SHALL request the configured width, height and fps from that source.
+
+#### Scenario: Live camera slower than the model
+- **WHEN** the source is a camera index and inference takes longer than one frame interval
+- **THEN** each read returns the newest captured frame and older buffered frames are dropped
+
+#### Scenario: Video file plays in order
+- **WHEN** the source is a video file
+- **THEN** every frame is read in order, so results do not depend on machine speed
 
 #### Scenario: Video file given on the command line
 - **WHEN** the program starts with `--video <path>`
@@ -21,29 +29,40 @@ The system SHALL read frames with OpenCV from the source in `camera.source`, whi
 - **THEN** the detection loop ends and the program runs its shutdown steps
 
 ### Requirement: Person detection model
-The system SHALL run the YOLO model at `detection.model_path` through Ultralytics on every processed frame and SHALL keep only boxes whose class id is listed in `detection.target_classes` (COCO class 0, person, by default).
+The system SHALL create its detector from `detection.backend`: `ncnn` (default) runs the NCNN model at `detection.model_path` without PyTorch, letterboxed to `detection.imgsz` using `detection.threads` CPU threads; `ultralytics` runs any model format Ultralytics can load.
 
 #### Scenario: Model fails to load
 - **WHEN** the model file is missing or invalid
 - **THEN** the program prints an error and exits with a non-zero status
+
+#### Scenario: Unknown backend
+- **WHEN** `detection.backend` is neither `ncnn` nor `ultralytics`
+- **THEN** the program prints an error and exits with a non-zero status
+
+### Requirement: Detector output
+Both backends SHALL return, after non-maximum suppression, only boxes whose class id is in `detection.target_classes` (COCO class 0, person, by default) and whose confidence is at least `detection.confidence_threshold`, as `(x1, y1, x2, y2, conf)` in frame pixels.
+
+#### Scenario: Bicycle in frame
+- **WHEN** the model detects a bicycle and `target_classes` is `[0]`
+- **THEN** no box is returned for it
 
 ### Requirement: Detection filtering
 The system SHALL drop a detection when its box area is below `safety.min_detection_area`, when any edge of the box lies within `safety.edge_margin` (a fraction of frame width or height) of the frame border, or when its confidence is below `detection.confidence_threshold`.
 
 #### Scenario: Low-confidence person
 - **WHEN** a person box has confidence 0.4 and the threshold is 0.5
-- **THEN** no LED is queued for it
+- **THEN** no LED is lit for it
 
 #### Scenario: Person touching the frame edge
 - **WHEN** a person box starts within 10% of the left edge and `edge_margin` is 0.1
-- **THEN** no LED is queued for it
+- **THEN** no LED is lit for it
 
 ### Requirement: Position mapping
-For each accepted detection the system SHALL compute the LED index as `int(center_x / frame_width * (led.count - 1))`, where `center_x` is the horizontal centre of the box, and SHALL queue that index for the LED HUD.
+For each accepted detection the system SHALL compute the LED index as `int(center_x / frame_width * (led.count - 1))`, where `center_x` is the horizontal centre of the box, and SHALL pass the indices of all accepted detections in a frame to the LED HUD together.
 
 #### Scenario: Person in the middle of the frame
-- **WHEN** a person box is centred at x=320 in a 640 px wide frame with 60 LEDs
-- **THEN** LED index 29 is queued
+- **WHEN** a person box is centred at x=160 in a 320 px wide frame with 60 LEDs
+- **THEN** LED index 29 is shown
 
 ### Requirement: Frame skipping
 When `performance.frame_skip` is N greater than 0, the system SHALL run detection on one frame and skip the next N frames.
