@@ -24,5 +24,5 @@ if [ -d "venv" ]; then
     source venv/bin/activate
 fi
 
-# Run the detection system
-python3 detection.py "$@"
+# Run the system
+python3 esight.py "$@"  # mode.role in config.yaml picks detection.py or led_node.py

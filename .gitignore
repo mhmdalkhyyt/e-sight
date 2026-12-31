@@ -54,3 +54,7 @@ code/start.sh
 code/dev/out/
 code/dev/videos/
 code/videos/
+
+# Logs and log dumps
+code/logs/
+code/esight-logs-*.tar.gz

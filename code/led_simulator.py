@@ -62,8 +62,15 @@ class LEDSimulator:
                 lit_leds.append((i, r, g, b))
         
         if not lit_leds:
+            if not getattr(self, '_was_lit', False):
+                return
+            self._was_lit = False
+            # Show that the strip went dark, otherwise the last lit bar stays on screen
+            print(f"\r[LED] {'·' * 30} | {'·' * (self.led_count - 30)}    (all off)" + " " * 20,
+                  end='', flush=True)
             return
         
+        self._was_lit = True
         # Create visual representation
         bar = ['·'] * self.led_count
         
