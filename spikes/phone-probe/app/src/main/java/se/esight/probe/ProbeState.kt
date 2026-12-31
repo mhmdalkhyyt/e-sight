@@ -19,7 +19,8 @@ enum class ModelChoice(val asset: String, val label: String) {
 /** Everything the user can choose on the main screen. */
 data class ProbeConfig(
     val source: Source = Source.CAMERA,
-    val videoUri: Uri? = null,
+    /** Playlist: one or more video files, played in order and looped. */
+    val videoUris: List<Uri> = emptyList(),
     val videoMaxSpeed: Boolean = false,
     val model: ModelChoice = ModelChoice.N640,
     val backend: Backend = Backend.NPU,
@@ -71,6 +72,8 @@ data class ProbeStats(
     val pi: PiStatus? = null,
     val piAgeMs: Long = -1,
     val logFile: String = "",
+    /** In video mode: "3/12 video_0003.mp4". */
+    val clip: String = "",
 )
 
 data class BleStats(
@@ -96,4 +99,17 @@ object ProbeState {
 
     /** True while the main screen is visible, so the service only draws previews when someone looks. */
     @Volatile var previewWanted = false
+
+    /** Skip request for the video playlist: +1 next clip, -1 previous (read and cleared by VideoSource). */
+    val videoSkip = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Clip now playing ("3/12 video_0003.mp4"), set by VideoSource. */
+    @Volatile var clip = ""
+
+    /** Human-readable file name of a content URI (falls back to the last path segment). */
+    fun displayName(ctx: android.content.Context, uri: Uri): String = try {
+        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    } catch (_: Throwable) { null } ?: (uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "video")
 }

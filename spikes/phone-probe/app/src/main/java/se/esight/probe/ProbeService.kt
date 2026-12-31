@@ -43,7 +43,7 @@ class ProbeService : LifecycleService() {
 
         fun configToIntent(i: Intent, c: ProbeConfig): Intent = i.apply {
             putExtra("source", c.source.name)
-            putExtra("video", c.videoUri?.toString())
+            putStringArrayListExtra("videos", ArrayList(c.videoUris.map { it.toString() }))
             putExtra("maxSpeed", c.videoMaxSpeed)
             putExtra("model", c.model.name)
             putExtra("backend", c.backend.name)
@@ -53,7 +53,7 @@ class ProbeService : LifecycleService() {
 
         private fun configFromIntent(i: Intent) = ProbeConfig(
             source = Source.valueOf(i.getStringExtra("source") ?: Source.CAMERA.name),
-            videoUri = i.getStringExtra("video")?.let { Uri.parse(it) },
+            videoUris = i.getStringArrayListExtra("videos")?.map { Uri.parse(it) } ?: emptyList(),
             videoMaxSpeed = i.getBooleanExtra("maxSpeed", false),
             model = ModelChoice.valueOf(i.getStringExtra("model") ?: ModelChoice.N640.name),
             backend = Backend.valueOf(i.getStringExtra("backend") ?: Backend.NPU.name),
@@ -153,10 +153,10 @@ class ProbeService : LifecycleService() {
         val old = config
         val first = detector == null
         config = c
-        log.event("Config: source ${c.source} video ${c.videoUri?.lastPathSegment} maxSpeed ${c.videoMaxSpeed} model ${c.model} backend ${c.backend} ble ${c.bleEnabled} bleReal ${c.bleSendDetections}")
+        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} model ${c.model} backend ${c.backend} ble ${c.bleEnabled} bleReal ${c.bleSendDetections}")
 
         val needDetector = first || old.model != c.model || old.backend != c.backend
-        val needSource = needDetector || old.source != c.source || old.videoUri != c.videoUri || old.videoMaxSpeed != c.videoMaxSpeed
+        val needSource = needDetector || old.source != c.source || old.videoUris != c.videoUris || old.videoMaxSpeed != c.videoMaxSpeed
 
         if (needSource) {
             val s = synchronized(pipeLock) { source.also { source = null } }
@@ -181,10 +181,10 @@ class ProbeService : LifecycleService() {
         if (needSource) {
             val newSource: FrameSource? = when (c.source) {
                 Source.CAMERA -> CameraSource(this, this, ::onFrame) { log.event(it) }
-                Source.VIDEO -> c.videoUri?.let { VideoSource(this, it, c.videoMaxSpeed, ::onFrame) { m -> log.event(m) } }
+                Source.VIDEO -> c.videoUris.takeIf { it.isNotEmpty() }?.let { VideoSource(this, it, c.videoMaxSpeed, ::onFrame) { m -> log.event(m) } }
             }
             if (newSource == null) {
-                status = "Choose a video file first"
+                status = "Choose videos first"
                 log.event(status)
             } else {
                 synchronized(pipeLock) { source = newSource }
@@ -369,6 +369,7 @@ class ProbeService : LifecycleService() {
                 pi = pi,
                 piAgeMs = piAge,
                 logFile = log.csv.name,
+                clip = if (src?.name == "video") ProbeState.clip else "",
             )
             nFrames = 0; sumPre = 0.0; sumInf = 0.0; sumPost = 0.0; sumDelay = 0.0
             personsMax = personsMaxLog

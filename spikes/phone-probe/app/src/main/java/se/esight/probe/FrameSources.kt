@@ -103,11 +103,12 @@ class CameraSource(
 /**
  * A video file decoded with MediaCodec into YUV images. Plays in real time like a camera: frames
  * that are already late when detection is free are decoded but skipped. With [maxSpeed] every
- * frame is processed as fast as possible (stress test). Loops at the end.
+ * frame is processed as fast as possible (stress test). Plays the clips in order, loops the
+ * playlist, and jumps to the next/previous clip on [ProbeState.videoSkip].
  */
 class VideoSource(
     private val context: Context,
-    private val uri: Uri,
+    private val uris: List<Uri>,
     private val maxSpeed: Boolean,
     private val onFrame: (FrameIn) -> Unit,
     private val log: (String) -> Unit,
@@ -128,22 +129,32 @@ class VideoSource(
     }
 
     private fun runLoop() {
-        while (running) {
+        var index = 0
+        ProbeState.videoSkip.set(0)
+        while (running && uris.isNotEmpty()) {
+            val uri = uris[index]
+            val name = ProbeState.displayName(context, uri)
+            ProbeState.clip = "${index + 1}/${uris.size} $name"
+            log("CLIP ${index + 1}/${uris.size} $name")
+            var step = 1
             try {
-                playOnce()
+                step = playOnce(uri)
             } catch (t: Throwable) {
-                log("Video error: ${t.javaClass.simpleName}: ${t.message}")
-                SystemClock.sleep(1000)
+                log("Video error in $name: ${t.javaClass.simpleName}: ${t.message}")
+                SystemClock.sleep(500)
             }
+            index = Math.floorMod(index + step, uris.size)
         }
+        ProbeState.clip = ""
     }
 
-    private fun playOnce() {
+    /** Plays one clip; returns how many clips to move on (1 at the end, or the skip request). */
+    private fun playOnce(uri: Uri): Int {
         val ex = MediaExtractor()
         ex.setDataSource(context, uri, null)
         val track = (0 until ex.trackCount).firstOrNull {
             ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
-        } ?: run { log("No video track in file"); running = false; ex.release(); return }
+        } ?: run { log("No video track in file, skipping"); ex.release(); return 1 }
         ex.selectTrack(track)
         val fmt = ex.getTrackFormat(track)
         val mime = fmt.getString(MediaFormat.KEY_MIME)!!
@@ -159,8 +170,11 @@ class VideoSource(
         var startWall = -1L
         var startPts = 0L
         var skipped = 0
+        var result = 1
         try {
             while (running) {
+                val skip = ProbeState.videoSkip.getAndSet(0)
+                if (skip != 0) { result = skip; log("Skip ${if (skip > 0) "to next" else "to previous"} clip"); break }
                 if (!inputDone) {
                     val ii = codec.dequeueInputBuffer(5000)
                     if (ii >= 0) {
@@ -179,7 +193,7 @@ class VideoSource(
                 if (oi >= 0) {
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
                         codec.releaseOutputBuffer(oi, false)
-                        log("Video looped (skipped $skipped late frames this pass)")
+                        log("Clip done (skipped $skipped late frames)")
                         break
                     }
                     val nowUs = SystemClock.elapsedRealtimeNanos() / 1000
@@ -206,5 +220,6 @@ class VideoSource(
             codec.release()
             ex.release()
         }
+        return result
     }
 }
