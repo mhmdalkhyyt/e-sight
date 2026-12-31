@@ -1,28 +1,11 @@
-# E-sight Configuration File
-# Configuration for car safety detection system
+# E-sight configuration (the Pi's LED node)
+# The phone detects pedestrians and sends their directions; the Pi lights the strip.
+# Camera and detection settings for the Python PC simulator are in dev/settings.py (SIM_DEFAULTS).
 
 # Operating Mode
 mode:
   test: false  # Set to true for simulation mode (no hardware required)
   debug: false  # Enable debug logging
-  role: "standalone"  # "standalone" = camera + detection on the Pi; "led_node" = phone/PC detects, Pi only lights the LEDs (esight.py picks)
-
-# Camera Settings
-camera:
-  source: 0  # 0 for USB camera, or path to video file for testing
-  width: 320  # Match the model input size; larger frames are only scaled down again
-  height: 240
-  fps: 10  # The Pi can't process more than this; capturing faster only wastes CPU
-
-# Detection Settings
-detection:
-  backend: "ncnn"  # "ncnn" (no PyTorch needed) or "ultralytics" (any model format, needs requirements-ultralytics.txt)
-  model_path: "yolo11n_320_ncnn_model"  # NCNN is the fastest format on Raspberry Pi
-  imgsz: 320  # Must match the size the model was exported at
-  threads: 3  # CPU threads for inference; leaves one core for camera, LEDs and the OS
-  confidence_threshold: 0.5  # Minimum confidence to consider detection valid
-  target_classes: [0]  # 0 = person in COCO dataset
-  max_distance: 10.0  # Maximum distance to consider (meters, if depth available)
 
 # LED Strip Settings
 led:
@@ -40,21 +23,9 @@ colors:
   target: [12, 24, 244]  # Blue for detected person
   neighbor: [0, 255, 0]  # Green for neighboring LEDs
   neighbor_dimming: 0.5  # Factor to dim neighboring LEDs
-  idle: [40, 16, 0]  # LED node only: dim marker shown when no detector is connected
+  idle: [40, 16, 0]  # Dim marker shown when no detector is connected
 
-# Performance Settings
-performance:
-  frame_skip: 0  # Skip N frames between detections (0 = detect on every frame); the camera always delivers the newest frame
-  save_frames: false  # Save annotated frames (slows down processing)
-  output_dir: "results"
-  show_fps: true
-
-# Safety Settings
-safety:
-  min_detection_area: 250  # Minimum bounding box area (pixels² at the camera resolution above)
-  edge_margin: 0.1  # Ignore detections within 10% of frame edges
-
-# Detection link (LED node only: mode.role "led_node")
+# Detection link: how the phone (or the PC simulator) reaches the Pi
 link:
   transport: "udp"  # "udp" (development, LAN) or "ble" (in the car; needs BlueZ + pip install bless)
   udp_host: "0.0.0.0"  # Listen on every network interface
@@ -66,7 +37,7 @@ link:
   idle_led: 0  # Which LED is the idle marker
   ttl_ms: 300  # Time-to-live the PC simulator puts in the messages it sends
 
-# Direction-to-LED calibration (LED node only)
+# Direction-to-LED calibration
 calibration:
   fov_degrees: 60.0  # Without points: bearings from -fov/2 (LED 0) to +fov/2 (last LED) in a straight line
   points: []  # Measured from the driver's seat: [[bearing_degrees, led_index], ...], e.g. [[-30, 0], [0, 31], [30, 59]]

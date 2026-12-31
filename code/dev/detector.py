@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-YOLO person detector for E-sight
-Runs an NCNN-exported YOLO model directly with the ncnn runtime, so the Pi
-doesn't need PyTorch or Ultralytics installed. The Ultralytics backend is
-kept for running other model formats on a PC.
+YOLO person detector for the Python dev simulator.
+
+Runs an NCNN-exported YOLO model directly with the ncnn runtime (this is how
+the old all-on-Pi program ran detection on the Pi 3B+), or any other model
+format through Ultralytics. Detection now runs on the phone; this file stays
+only until the shared Kotlin simulator replaces the Python one.
 """
 
 from pathlib import Path
@@ -131,12 +133,3 @@ class UltralyticsDetector:
                            device=self.device, verbose=False)[0].boxes
         return [(*xyxy, c) for xyxy, c in zip(boxes.xyxy.tolist(), boxes.conf.tolist())]
 
-
-def draw_detections(frame, detections):
-    """Return a copy of frame with detection boxes drawn on it"""
-    out = frame.copy()
-    for x1, y1, x2, y2, conf in detections:
-        cv2.rectangle(out, (int(x1), int(y1)), (int(x2), int(y2)), (0, 255, 0), 2)
-        cv2.putText(out, f"person {conf:.2f}", (int(x1), max(int(y1) - 5, 10)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
-    return out

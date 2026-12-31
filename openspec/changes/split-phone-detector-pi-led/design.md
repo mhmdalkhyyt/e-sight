@@ -165,6 +165,7 @@ Six steps, detailed in tasks.md: (1) test the phone, (2) test the link and freez
 
 - Until step 6 the LED node lives beside `detection.py`; `mode.role` (`standalone` | `led_node`) picks one, default `standalone`. Rollback is setting the key back.
 - In step 6, after MK confirms the new setup in the car, the service default becomes `led_node` and the Pi's camera and detection code is removed. The PC simulator keeps its detector.
+- Update 2026-12-31: MK moved away from the all-on-Pi idea before the in-car test and asked to remove it now. `mode.role` and the standalone mode are gone; rollback is checking out commit `23a919c`. The phone app is the simulator from now on; the PC keeps only a windowless test runner over the shared Kotlin decision code, and the Python simulator's detection parts go after that (task 6.4).
 
 ## Open Questions
 

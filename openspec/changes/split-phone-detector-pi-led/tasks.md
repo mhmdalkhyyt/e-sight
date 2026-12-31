@@ -1,6 +1,6 @@
 # Tasks
 
-Six steps, done in order. Each step ends with something MK can try and a result that decides whether we go on. Today's all-on-Pi code keeps working until step 6. Steps 1 and 2 are small, throw-away tests that tell us whether the rest is worth building. After step 2, the message format is fixed, so steps 3 and 4 can run side by side.
+Six steps, done in order. Each step ends with something MK can try and a result that decides whether we go on. The all-on-Pi code was to keep working until step 6; MK asked on 2026-12-31 to remove it early (6.1-6.3). Steps 1 and 2 are small, throw-away tests that tell us whether the rest is worth building. After step 2, the message format is fixed, so steps 3 and 4 can run side by side.
 
 ## 1. Test the phone (throw-away app, no LEDs)
 
@@ -69,9 +69,10 @@ Delivers: the Pi runs only the LED node; old camera and detection code removed.
 MK tests: a normal drive after the cleanup.
 Go on when: MK confirms the new setup has replaced the old one.
 
-- [ ] 6.1 Switch the service default to `led_node`; verify the Pi boots straight into it
-- [ ] 6.2 Remove the camera, detector and model files from the Pi install (`camera.py`, `detector.py`, models, ncnn from `requirements.txt`), keeping what the PC simulator still needs under `code/dev/`; verify `py_compile` and the simulator still run
-- [ ] 6.3 Update README, SETUP, AGENTS.md and the specs (remove person-detection requirements that no longer apply on the Pi)
+- [x] 6.1 Make the service start the LED node only (`esight.py` no longer has `mode.role`); verify the Pi boots straight into it (started early on 2026-12-31 at MK's request, before the in-car test; checked on Linux x86, not yet on a Pi)
+- [x] 6.2 Remove the camera, detector and model files from the Pi install (`camera.py`, `detector.py`, models, ncnn from `requirements.txt`), keeping what the PC simulator still needs under `code/dev/`; verify `py_compile` and the simulator still run (done: `detection.py`, `camera.py`, `test.sh`, the TorchScript model, Docker, notebooks and leftovers removed; `detector.py`, `detection_rules.py` and the 320 model moved to `code/dev/`; py_compile, `test_led_node` and a `simulate.py --send` round trip into `led_node.py --test` pass on Linux x86)
+- [x] 6.3 Update README, SETUP, AGENTS.md and the specs (remove person-detection requirements that no longer apply on the Pi); project history in `docs/HISTORY.md`
+- [ ] 6.4 Remove the Python simulator's detection parts (`code/dev/detector.py`, `detection_rules.py`, the 320 model, `SIM_DEFAULTS`, ncnn/ultralytics in `requirements-dev.txt`) once the shared Kotlin decision code and its windowless PC test runner work; the phone app is the simulator (MK, 2026-12-31)
 
 ## Workflow follow-up
 

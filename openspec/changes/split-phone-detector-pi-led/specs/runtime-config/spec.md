@@ -2,19 +2,19 @@
 
 ## ADDED Requirements
 
-### Requirement: Role selection
-`esight.py` SHALL read `mode.role` from the config (or `--role` for one run) and start `detection.py` for `standalone` (the default) or `led_node.py` for `led_node`, passing every other argument on, and SHALL import only the chosen program's modules so the LED node does not load OpenCV or the detector.
+### Requirement: LED node entry point
+`esight.py` SHALL start the LED node (`led_node.py`), passing every argument on, and SHALL NOT import OpenCV, numpy or a model runtime. A `config.yaml` that still has the old `mode.role` key, or the old camera, detection, performance or safety sections, SHALL still load; those keys are ignored.
 
-#### Scenario: Pi switched to LED node
-- **WHEN** `config.yaml` sets `mode.role: led_node` and the service starts
-- **THEN** the LED node runs and no camera is opened
+#### Scenario: Service starts on the Pi
+- **WHEN** the service starts `esight.py`
+- **THEN** the LED node runs and no camera or model is opened
 
 #### Scenario: Old config file
-- **WHEN** `config.yaml` has no `mode.role`, `link` or `calibration` keys
-- **THEN** the defaults are used and the standalone detector starts as before
+- **WHEN** `config.yaml` was written for the all-on-Pi version and has `mode.role: standalone` but no `link` or `calibration` keys
+- **THEN** the LED node starts with the default `link` and `calibration` settings
 
 ### Requirement: Crash-safe log
-Both programs SHALL copy their console output into a rotating log file in `log.dir` whose total size stays within `(1 + log.backups) x log.max_mb`, SHALL write it to storage at least once per second and at once for errors, SHALL record Python exceptions with their traceback and native crashes with all thread stacks, SHALL start each line with UTC time in milliseconds and seconds since boot, and SHALL add a health line every `log.health_interval` seconds.
+The LED node SHALL copy its console output into a rotating log file in `log.dir` whose total size stays within `(1 + log.backups) x log.max_mb`, SHALL write it to storage at least once per second and at once for errors, SHALL record Python exceptions with their traceback and native crashes with all thread stacks, SHALL start each line with UTC time in milliseconds and seconds since boot, and SHALL add a health line every `log.health_interval` seconds.
 
 #### Scenario: Program crashes in the car
 - **WHEN** the LED node dies from an unhandled exception
@@ -45,7 +45,7 @@ The system SHALL load settings from `config.yaml` in the working directory, or f
 - **THEN** the program runs with the default `link` settings
 
 ### Requirement: Launch scripts
-`test.sh [video]` SHALL run the detector in test and debug mode, using the given video file or the default camera. `run.sh` SHALL refuse to start unless run as root and then run `esight.py` with hardware, which starts the program `mode.role` selects. Both SHALL activate `venv/` in the `code` folder when it exists.
+`run.sh` SHALL refuse to start unless run as root and then run `esight.py` with hardware, activating `venv/` in the `code` folder when it exists. There is no `test.sh`: `python3 led_node.py --test` runs the LED node with a simulated strip.
 
 #### Scenario: run.sh without sudo
 - **WHEN** a non-root user runs `./run.sh`
@@ -57,3 +57,23 @@ The repository SHALL ship a systemd unit that runs `esight.py` as root from `/ho
 #### Scenario: Detector crashes
 - **WHEN** the service process exits with an error
 - **THEN** systemd starts it again after 10 seconds
+
+### Requirement: Command-line overrides
+The LED node's flags `--test`, `--debug`, `--transport` and `--port` SHALL override `mode.test`, `mode.debug`, `link.transport` and `link.udp_port` respectively.
+
+#### Scenario: Debug output
+- **WHEN** the LED node starts with `--debug`
+- **THEN** each received scene and the LEDs it lights are printed
+
+### Requirement: Lightweight Pi dependencies
+The Pi install SHALL need only PyYAML from `requirements.txt`, plus `rpi-ws281x` for the strip and optionally `bless` with BlueZ for the Bluetooth link. OpenCV, numpy, ncnn, PyTorch and Ultralytics SHALL NOT be installed on the Pi; they live only in `requirements-dev.txt` for the PC simulator.
+
+#### Scenario: Fresh Pi install
+- **WHEN** `install.sh` runs on a Pi
+- **THEN** it installs `requirements.txt` and no OpenCV, model runtime or PyTorch package
+
+## REMOVED Requirements
+
+### Requirement: Role selection
+**Reason**: The all-on-Pi `standalone` mode was removed (step 6, started early on 2026-12-31); the Pi only runs the LED node.
+**Migration**: Remove `mode.role` from `config.yaml` (it is ignored if left). The old program is at commit `23a919c`.

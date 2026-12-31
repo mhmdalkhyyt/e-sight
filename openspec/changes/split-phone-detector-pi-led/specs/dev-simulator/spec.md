@@ -12,3 +12,12 @@ With `--send host[:port]` (or `ESIGHT_SEND`) the simulator SHALL send, for every
 #### Scenario: Simulator paused or closed
 - **WHEN** playback pauses or the simulator exits
 - **THEN** no more messages are sent and the LED node goes dark within `link.timeout`
+
+## MODIFIED Requirements
+
+### Requirement: Shared logic with the Pi
+The simulator SHALL use the Pi's `config.yaml` (LED, colours, link, calibration) and `LEDDisplay`, plus its own detector, box-to-LED rules and old 320 px Pi model in `code/dev/` with camera, detection and safety defaults from `SIM_DEFAULTS` in `code/dev/settings.py`. Frames come from a video file or webcam and the strip is drawn on screen. LED timing SHALL follow video time.
+
+#### Scenario: Default run
+- **WHEN** the simulator starts with only a video path
+- **THEN** it uses the 320 px NCNN model and filters of the old all-on-Pi program and the Pi's LED settings

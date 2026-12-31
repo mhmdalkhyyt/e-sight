@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Removed (the Pi is now only the LED node)
+- The all-on-Pi program: `code/detection.py` (camera + detection main loop), `code/camera.py`, `test.sh`, the `standalone` mode and the `mode.role` key. `esight.py`, `run.sh` and `e-sight.service` start the LED node only. The last commit with the old program is `23a919c`; why it was dropped is in `docs/HISTORY.md`.
+- The `camera`, `detection`, `performance` and `safety` sections of `config.yaml` (an old file still loads; the keys are ignored).
+- OpenCV, numpy and ncnn from the Pi's `requirements.txt` (now PyYAML only), the Pi camera and model steps in `install.sh`, and `requirements-ultralytics.txt`.
+- Leftovers: Docker files and `DOCKER_DEPRECATED.md`, the OpenVINO notebooks, the 640 px `yolo11n.torchscript`, `hurstor.py`, `indiersmagiskascript.sh`, sample frames (`imgs/`, `results/`, `result.jpg`) and the duplicate `.Orion_prompt.txt`.
+
+### Changed
+- The Python dev simulator keeps the old detector until it is replaced: `detector.py`, the box-to-LED rules (`dev/detection_rules.py`) and the 320 px model moved to `code/dev/`, with their settings in `SIM_DEFAULTS` in `dev/settings.py`.
+- New `docs/HISTORY.md`: how the project went from the 2024 prototype to the phone + Pi design.
+
 ### Added
 - Dev simulator for PCs (`code/dev/simulate.py`): plays a video through the Pi's detection, safety filters, LED mapping and LED timing, and draws the LED strip as a HUD over the video, with boxes showing which LED each person lights or why they were filtered. Settings come from launch arguments, `ESIGHT_*` environment variables or `code/dev/.env`. `--detect-fps` emulates the Pi's detection rate and latency. Launchers `dev/dev.ps1` (Windows) and `dev/dev.sh`; PC-only dependencies in `requirements-dev.txt`.
 
