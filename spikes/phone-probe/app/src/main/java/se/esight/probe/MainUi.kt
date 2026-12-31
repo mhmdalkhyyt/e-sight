@@ -40,6 +40,8 @@ class MainUi(private val ctx: Context) {
     var onDebug: () -> Unit = {}
     var onSaveDump: () -> Unit = {}
     var onShareDump: () -> Unit = {}
+    /** "Something's wrong here": save a report of this moment. */
+    var onMark: () -> Unit = {}
 
     private fun dp(v: Int) = Ui.dpi(ctx, v)
 
@@ -63,6 +65,7 @@ class MainUi(private val ctx: Context) {
     private lateinit var videoBtn: TextView
     private lateinit var playlistText: TextView
     private val clipChip = LinearLayout(ctx)
+    private val markBtn = FrameLayout(ctx)
     private val clipText = Ui.text(ctx, "", 15f, Ui.TEXT, bold = true)
     private lateinit var modelSeg: Segmented
     private lateinit var backendSeg: Segmented
@@ -135,6 +138,18 @@ class MainUi(private val ctx: Context) {
             rightMargin = dp(20); bottomMargin = dp(20)
         })
         styleStart(false)
+
+        // "Something's wrong here": one tap saves a report (frame, screen, reasons) of this moment.
+        markBtn.apply {
+            background = Ui.ripple(Ui.rounded(Color.argb(0xD9, 0x15, 0x1A, 0x21), Ui.dp(ctx, 38f)))
+            isClickable = true; contentDescription = "Something's wrong here: save a report"
+            setOnClickListener { onMark() }
+            visibility = View.GONE
+            addView(IconView(ctx, IconView.Kind.FLAG, Ui.PERSON), FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+        }
+        root.addView(markBtn, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = dp(30); bottomMargin = dp(132)
+        })
 
         // Playlist control, only in video mode: previous / clip name / next.
         clipChip.apply {
@@ -302,6 +317,7 @@ class MainUi(private val ctx: Context) {
         heatText.setTextColor(heatColor)
         details.text = detailsText(s)
         clipChip.visibility = if (s.running && s.clip.isNotEmpty()) View.VISIBLE else View.GONE
+        markBtn.visibility = if (s.running) View.VISIBLE else View.GONE
         clipText.text = s.clip.let { if (it.length > 34) it.take(33) + "…" else it }
         // Real LEDs from the Pi status, only when fresh.
         overlay.piLit = if (s.pi != null && s.piAgeMs in 0..2500) s.pi.lit else null

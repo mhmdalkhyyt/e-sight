@@ -6,6 +6,7 @@
      - otherwise copies it to the phone's Download folder; then on the phone open
        My Files > Downloads and tap the APK.
   2. Copies new log dumps from the phone's Download\E-sight folder to .\logs here.
+  3. Copies new "Something's wrong here" reports (Download\E-sight\reports) to .\reports here.
 
   Phone: unlocked, USB mode "File transfer" (pull down the notification shade to change it).
   0. First fetches the newest build from the GitHub pre-release "phone-probe-latest" into this
@@ -165,4 +166,26 @@ if (-not $esightItem) {
         Write-Host "Copied log dump $($z.Name)"
     }
     Write-Host "$n new log dump(s) copied to $logsDir"
+}
+
+# --- 3. "Something's wrong here" reports back to the PC -----------------------------------
+# Each report is a folder (frame.png, screen.jpg, report.json, events.txt, before\). Pictures can
+# show people and number plates: they stay on the phone and this PC unless you share them.
+if ($esightItem) {
+    $reportsItem = Find-Child $esightItem.GetFolder "reports"
+    if ($reportsItem) {
+        $reportsDir = Join-Path $here "reports"
+        New-Item -ItemType Directory -Force -Path $reportsDir | Out-Null
+        $rdest = $shell.Namespace($reportsDir)
+        $n = 0
+        foreach ($r in $reportsItem.GetFolder.Items()) {
+            $target = Join-Path $reportsDir $r.Name
+            if (Test-Path (Join-Path $target "report.json")) { continue }
+            $rdest.CopyHere($r)
+            for ($t = 0; $t -lt 120 -and -not (Test-Path (Join-Path $target "report.json")); $t++) { Start-Sleep -Seconds 1 }
+            $n++
+            Write-Host "Copied report $($r.Name)"
+        }
+        Write-Host "$n new report(s) copied to $reportsDir"
+    }
 }

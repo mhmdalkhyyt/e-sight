@@ -36,6 +36,28 @@ import java.util.Locale
 /** Main screen: preview with boxes on the left, controls and live numbers on the right. */
 class MainActivity : ComponentActivity() {
 
+    /**
+     * "Something's wrong here": capture this app's own window (PixelCopy, no permission needed),
+     * then let the service attach the next processed frame and write the report folder.
+     */
+    private fun mark() {
+        if (!ProbeState.stats.value.running) { Toast.makeText(this, "Start detection first", Toast.LENGTH_SHORT).show(); return }
+        val wall = System.currentTimeMillis()
+        val elapsed = android.os.SystemClock.elapsedRealtimeNanos()
+        val root = window.decorView
+        val done = { screen: android.graphics.Bitmap? ->
+            Reports.pending.set(Reports.Request(wall, elapsed, screen))
+            Toast.makeText(this, "Marking this moment…", Toast.LENGTH_SHORT).show()
+        }
+        if (root.width <= 0 || root.height <= 0) { done(null); return }
+        val bmp = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            android.view.PixelCopy.request(window, bmp, { result ->
+                done(if (result == android.view.PixelCopy.SUCCESS) bmp else null)
+            }, android.os.Handler(mainLooper))
+        } catch (_: Throwable) { done(null) }
+    }
+
     private lateinit var prefs: android.content.SharedPreferences
     private var config = ProbeConfig()
 
@@ -139,6 +161,7 @@ class MainActivity : ComponentActivity() {
         ui.onDebug = { startActivity(Intent(this, DebugActivity::class.java)) }
         ui.onSaveDump = { dump(share = false) }
         ui.onShareDump = { dump(share = true) }
+        ui.onMark = { mark() }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (!ui.closeSheet()) { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }

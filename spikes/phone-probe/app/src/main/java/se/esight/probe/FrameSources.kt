@@ -24,9 +24,15 @@ import java.util.concurrent.Executors
 
 /**
  * One frame handed to the pipeline. [captureNs] is when the frame was captured (camera) or
- * decoded (video), in the [SystemClock.elapsedRealtimeNanos] time base.
+ * decoded (video), in the [SystemClock.elapsedRealtimeNanos] time base. For the trace log:
+ * [clip] is the playlist index (-1 for the camera), [frameNo] counts decoded frames in the clip
+ * (or camera frames since start, including ones dropped while busy), [ptsUs] is the video
+ * presentation time (or the camera sensor timestamp).
  */
-class FrameIn(val image: Image, val crop: Rect, val rotation: Int, val captureNs: Long)
+class FrameIn(
+    val image: Image, val crop: Rect, val rotation: Int, val captureNs: Long,
+    val clip: Int = -1, val frameNo: Long = 0, val ptsUs: Long = -1,
+)
 
 interface FrameSource {
     val name: String
@@ -44,6 +50,7 @@ class CameraSource(
     override val name = "camera"
     private var executor: ExecutorService? = null
     private var provider: ProcessCameraProvider? = null
+    private var frameCount = 0L
 
     @SuppressLint("UnsafeOptInUsageError")
     override fun start() {
@@ -72,7 +79,7 @@ class CameraSource(
                         val nowReal = SystemClock.elapsedRealtimeNanos()
                         val captureNs = if (nowReal - ts in 0..5_000_000_000L) ts
                         else nowReal - (System.nanoTime() - ts)
-                        onFrame(FrameIn(img, proxy.cropRect, proxy.imageInfo.rotationDegrees, captureNs))
+                        onFrame(FrameIn(img, proxy.cropRect, proxy.imageInfo.rotationDegrees, captureNs, -1, frameCount++, ts / 1000))
                     }
                 } catch (t: Throwable) {
                     log("Frame error: ${t.javaClass.simpleName}: ${t.message}")
@@ -112,6 +119,8 @@ class VideoSource(
     private val maxSpeed: Boolean,
     private val onFrame: (FrameIn) -> Unit,
     private val log: (String) -> Unit,
+    /** Called when a clip starts: index, playlist size, name, width, height. */
+    private val onClip: (Int, Int, String, Int, Int) -> Unit = { _, _, _, _, _ -> },
 ) : FrameSource {
     override val name = "video"
     @Volatile private var running = false
@@ -138,7 +147,7 @@ class VideoSource(
             log("CLIP ${index + 1}/${uris.size} $name")
             var step = 1
             try {
-                step = playOnce(uri)
+                step = playOnce(uri, index, name)
             } catch (t: Throwable) {
                 log("Video error in $name: ${t.javaClass.simpleName}: ${t.message}")
                 SystemClock.sleep(500)
@@ -149,7 +158,7 @@ class VideoSource(
     }
 
     /** Plays one clip; returns how many clips to move on (1 at the end, or the skip request). */
-    private fun playOnce(uri: Uri): Int {
+    private fun playOnce(uri: Uri, index: Int, name: String): Int {
         val ex = MediaExtractor()
         ex.setDataSource(context, uri, null)
         val track = (0 until ex.trackCount).firstOrNull {
@@ -163,7 +172,10 @@ class VideoSource(
         val codec = MediaCodec.createDecoderByType(mime)
         codec.configure(fmt, null, null, 0)
         codec.start()
-        log("Video ${fmt.getInteger(MediaFormat.KEY_WIDTH)}x${fmt.getInteger(MediaFormat.KEY_HEIGHT)} $mime rot $rotation")
+        val vw = fmt.getInteger(MediaFormat.KEY_WIDTH); val vh = fmt.getInteger(MediaFormat.KEY_HEIGHT)
+        log("Video ${vw}x$vh $mime rot $rotation")
+        onClip(index, uris.size, name, vw, vh)
+        var decoded = 0L
 
         val info = MediaCodec.BufferInfo()
         var inputDone = false
@@ -196,6 +208,7 @@ class VideoSource(
                         log("Clip done (skipped $skipped late frames)")
                         break
                     }
+                    val frameNo = decoded++
                     val nowUs = SystemClock.elapsedRealtimeNanos() / 1000
                     if (startWall < 0) { startWall = nowUs; startPts = info.presentationTimeUs }
                     val dueUs = startWall + (info.presentationTimeUs - startPts)
@@ -208,7 +221,7 @@ class VideoSource(
                     if (process) {
                         val img = codec.getOutputImage(oi)
                         if (img != null) {
-                            onFrame(FrameIn(img, img.cropRect, rotation, SystemClock.elapsedRealtimeNanos()))
+                            onFrame(FrameIn(img, img.cropRect, rotation, SystemClock.elapsedRealtimeNanos(), index, frameNo, info.presentationTimeUs))
                             img.close()
                         }
                     } else skipped++
