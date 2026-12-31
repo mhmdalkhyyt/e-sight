@@ -247,7 +247,7 @@ class ProbeService : LifecycleService() {
         trace.run(line)
     }
 
-    private fun ledCount(): Int = ble?.piStatus?.ledCount?.takeIf { it > 0 } ?: 60
+    private fun ledCount(): Int = ble?.piStatus?.ledCount?.takeIf { it > 0 } ?: se.esight.core.Settings.DEFAULT.ledCount
 
     private fun onClip(index: Int, of: Int, name: String, w: Int, h: Int) {
         clipOf = of; clipName = name
@@ -271,11 +271,14 @@ class ProbeService : LifecycleService() {
             // because NMS only lets a higher score suppress a lower one.
             val candidates = d.postprocess(TRACE_FLOOR, maxDet = TRACE_MAX_DET)
             val thr = config.confThreshold
-            // Shared core decides who is shown (and their bearings for BLE). TODO next: write
-            // decision.detections fates and "tg" into the trace via Trace.decisionFields.
-            val b = brain.takeIf { it.settings.modelSize == d.size && it.settings.conf == thr }
+            val leds = ledCount()
+            // Shared core decides who is shown, their fates, LED estimates and bearings for BLE.
+            val b = brain.takeIf { it.settings.modelSize == d.size && it.settings.conf == thr && it.settings.ledCount == leds }
                 ?: se.esight.core.Brain(se.esight.core.Settings.DEFAULT.overriding(mapOf(
-                    "model.size" to d.size.toString(), "detect.conf" to thr.toString()))).also { brain = it }
+                    "model.size" to d.size.toString(),
+                    "detect.conf" to thr.toString(),
+                    "led.count" to leds.toString(),
+                ))).also { brain = it }
             val decision = b.decide(candidates, d.content, f.captureNs / 1_000_000)
             val boxes = decision.boxes
             lastDecision = decision
@@ -283,7 +286,7 @@ class ProbeService : LifecycleService() {
             lastBoxes = boxes
             lastCandidates = candidates
             lastFrameNs = t3
-            val line = traceLine(f, d, candidates, thr, t3, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, (t3 - t2) / 1e6f, (t3 - f.captureNs) / 1e6f)
+            val line = traceLine(f, d, decision, t3, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, (t3 - t2) / 1e6f, (t3 - f.captureNs) / 1e6f)
             trace.add(line)
             lastTrace = line; lastFi = f.frameNo; lastClip = f.clip; lastPtsUs = f.ptsUs
             if (bmp != null) {
@@ -292,7 +295,7 @@ class ProbeService : LifecycleService() {
                 Reports.offerBefore(bmp, d.contentX0, d.contentY0, d.contentW, d.contentH, f.frameNo, f.clip, f.ptsUs, trace.ms(t3), line)
             }
             if (mark != null && Reports.pending.compareAndSet(mark, null)) {
-                serveMark(mark, bmp, d.contentX0, d.contentY0, d.contentW, d.contentH, true, f.frameNo, f.clip, f.ptsUs, line, candidates, d.size)
+                serveMark(mark, bmp, d.contentX0, d.contentY0, d.contentW, d.contentH, true, f.frameNo, f.clip, f.ptsUs, line, candidates, d.size, decision)
             }
             synchronized(statLock) {
                 nFrames++; totalFrames++
@@ -305,43 +308,33 @@ class ProbeService : LifecycleService() {
     }
 
     /** One "f" trace line (format in TRACE.md). Boxes are 0..1 of the picture without letterbox bars. */
-    private fun traceLine(f: FrameIn, d: YoloDetector, cands: List<Box>, thr: Float, tNs: Long, pre: Float, inf: Float, post: Float, lag: Float): String {
+    private fun traceLine(f: FrameIn, d: YoloDetector, decision: se.esight.core.Decision, tNs: Long, pre: Float, inf: Float, post: Float, lag: Float): String {
         val b = sb; b.setLength(0)
-        val cx0 = d.contentX0; val cy0 = d.contentY0; val cw = d.contentW; val ch = d.contentH
         with(TraceLog) {
             b.append("{\"t\":\"f\",\"ms\":").append(trace.ms(tNs))
             b.append(",\"clip\":").append(f.clip).append(",\"fi\":").append(f.frameNo)
             b.append(",\"pts\":").append(if (f.ptsUs >= 0) f.ptsUs / 1000 else -1)
             b.append(",\"lag\":").num(lag, 1).append(",\"pre\":").num(pre, 1).append(",\"inf\":").num(inf, 1).append(",\"post\":").num(post, 1)
-            b.append(",\"det\":[")
-            for ((i, x) in cands.withIndex()) {
-                if (i > 0) b.append(',')
-                b.append('[').num((x.x1 - cx0) / cw, 3).append(',').num((x.y1 - cy0) / ch, 3).append(',')
-                    .num((x.x2 - cx0) / cw, 3).append(',').num((x.y2 - cy0) / ch, 3).append(',').num(x.conf, 3).append(']')
-            }
-            b.append("],\"led\":[")
-            val n = ledCount(); var first = true
-            for (x in cands) if (x.conf >= thr) {
-                if (!first) b.append(','); first = false
-                b.append(MainUiLed.estimate(((x.x1 + x.x2) / 2f - cx0) / cw, n))
-            }
-            b.append("],\"seq\":").append(ble?.currentSeq ?: -1).append('}')
+            b.append(',').append(se.esight.core.Trace.decisionFields(decision, d.content))
+            b.append(",\"seq\":").append(ble?.currentSeq ?: -1).append('}')
         }
         return b.toString()
     }
 
     private fun serveMark(
         req: Reports.Request, bmp: Bitmap?, cx: Float, cy: Float, cw: Float, ch: Float, live: Boolean,
-        fi: Long, clip: Int, ptsUs: Long, line: String, cands: List<Box>, size: Int,
+        fi: Long, clip: Int, ptsUs: Long, line: String, cands: List<Box>, size: Int, decision: se.esight.core.Decision?,
     ) {
         val m = Reports.Mark(
             req, bmp, cx, cy, cw, ch, live, fi, clip, clipOf, clipName, ptsUs,
             trace.ms(), trace.file.name, line, runLine, cands, size, config, ProbeState.stats.value, ledCount(),
             ble?.currentSeq ?: -1, log.events, (SystemClock.elapsedRealtimeNanos() - req.elapsedNs) / 1_000_000L,
+            decision,
         )
         val folder = Reports.folderName(m)
+        val shownCount = decision?.targets?.size ?: cands.count { it.conf >= config.confThreshold }
         trace.add("{\"t\":\"mark\",\"ms\":${trace.ms()},\"clip\":$clip,\"fi\":$fi,\"pts\":${if (ptsUs >= 0) ptsUs / 1000 else -1},\"live\":$live,\"utc_ms\":${req.wallMs},\"report\":${TraceLog.q(folder)}}")
-        log.event("MARK (Something's wrong here): frame $fi${if (clip >= 0) " clip ${clip + 1}/$clipOf $clipName at ${ptsUs / 1000} ms" else " camera"}, ${cands.count { it.conf >= config.confThreshold }} shown of ${cands.size} candidates, report $folder")
+        log.event("MARK (Something's wrong here): frame $fi${if (clip >= 0) " clip ${clip + 1}/$clipOf $clipName at ${ptsUs / 1000} ms" else " camera"}, $shownCount shown of ${cands.size} candidates, report $folder")
         Reports.write(this, m) { path, err ->
             if (err != null) {
                 log.event("Report failed: ${err.javaClass.simpleName}: ${err.message}")
@@ -501,7 +494,7 @@ class ProbeService : LifecycleService() {
                 val pf = ProbeState.frame.value
                 control.execute {
                     serveMark(req, pf?.bitmap, pf?.contentX0 ?: 0f, pf?.contentY0 ?: 0f, pf?.contentW ?: 1f, pf?.contentH ?: 1f, false,
-                        lastFi, lastClip, lastPtsUs, lastTrace, lastCandidates, pf?.size ?: 0)
+                        lastFi, lastClip, lastPtsUs, lastTrace, lastCandidates, pf?.size ?: 0, lastDecision)
                 }
             }
         }

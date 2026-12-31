@@ -92,6 +92,7 @@ object Reports {
         val config: ProbeConfig, val stats: ProbeStats, val ledCount: Int, val bleSeq: Int,
         val eventsFile: File?,
         val pressToFrameMs: Long,
+        val decision: se.esight.core.Decision? = null,
     )
 
     /** Write the report in the background; [done] gets the folder ("Download/E-sight/reports/...") or an error. */
@@ -145,19 +146,47 @@ object Reports {
         val thr = m.config.confThreshold
         fun r3(v: Float) = Math.round(v * 1000) / 1000.0
         val dets = JSONArray()
-        for ((i, b) in m.candidates.withIndex()) {
-            val x1 = (b.x1 - m.contentX0) / m.contentW; val x2 = (b.x2 - m.contentX0) / m.contentW
-            val y1 = (b.y1 - m.contentY0) / m.contentH; val y2 = (b.y2 - m.contentY0) / m.contentH
-            val shown = b.conf >= thr
-            dets.put(JSONObject().apply {
-                put("i", i)
-                put("box", JSONArray(listOf(r3(x1), r3(y1), r3(x2), r3(y2))))
-                put("box_px", JSONArray(listOf(r3(b.x1), r3(b.y1), r3(b.x2), r3(b.y2))))
-                put("conf", r3(b.conf))
-                put("shown", shown)
-                put("why", if (shown) "conf ${r3(b.conf)} >= threshold $thr" else "conf ${r3(b.conf)} below threshold $thr")
-                if (shown) put("led_est", MainUiLed.estimate((x1 + x2) / 2f, m.ledCount))
-            })
+        val dec = m.decision
+        if (dec != null) {
+            val ledByDet = HashMap<Int, Int>()
+            dec.targets.forEachIndexed { ti, t -> ledByDet[t.det] = dec.estimatedLeds[ti] }
+            for ((i, det) in dec.detections.withIndex()) {
+                val b = det.box
+                val x1 = (b.x1 - m.contentX0) / m.contentW; val x2 = (b.x2 - m.contentX0) / m.contentW
+                val y1 = (b.y1 - m.contentY0) / m.contentH; val y2 = (b.y2 - m.contentY0) / m.contentH
+                val shown = det.fate == se.esight.core.Fate.SHOWN
+                val why = when {
+                    shown -> "shown (conf ${r3(b.conf)} >= threshold $thr)"
+                    det.fate == se.esight.core.Fate.LOW -> "low (conf ${r3(b.conf)} below threshold $thr)"
+                    det.fate == se.esight.core.Fate.MAX_DET -> "max_det (over person limit)"
+                    else -> det.fate
+                }
+                dets.put(JSONObject().apply {
+                    put("i", i)
+                    put("box", JSONArray(listOf(r3(x1), r3(y1), r3(x2), r3(y2))))
+                    put("box_px", JSONArray(listOf(r3(b.x1), r3(b.y1), r3(b.x2), r3(b.y2))))
+                    put("conf", r3(b.conf))
+                    put("fate", det.fate)
+                    put("shown", shown)
+                    put("why", why)
+                    ledByDet[i]?.let { put("led_est", it) }
+                })
+            }
+        } else {
+            for ((i, b) in m.candidates.withIndex()) {
+                val x1 = (b.x1 - m.contentX0) / m.contentW; val x2 = (b.x2 - m.contentX0) / m.contentW
+                val y1 = (b.y1 - m.contentY0) / m.contentH; val y2 = (b.y2 - m.contentY0) / m.contentH
+                val shown = b.conf >= thr
+                dets.put(JSONObject().apply {
+                    put("i", i)
+                    put("box", JSONArray(listOf(r3(x1), r3(y1), r3(x2), r3(y2))))
+                    put("box_px", JSONArray(listOf(r3(b.x1), r3(b.y1), r3(b.x2), r3(b.y2))))
+                    put("conf", r3(b.conf))
+                    put("shown", shown)
+                    put("why", if (shown) "conf ${r3(b.conf)} >= threshold $thr" else "conf ${r3(b.conf)} below threshold $thr")
+                    if (shown) put("led_est", MainUiLed.estimate((x1 + x2) / 2f, m.ledCount))
+                })
+            }
         }
         val s = m.stats
         return JSONObject().apply {
@@ -182,7 +211,7 @@ object Reports {
                 put("content_px", JSONArray(listOf(r3(m.contentX0), r3(m.contentY0), r3(m.contentW), r3(m.contentH))))
             })
             put("detections", dets)
-            put("shown", m.candidates.count { it.conf >= thr })
+            put("shown", dec?.targets?.size ?: m.candidates.count { it.conf >= thr })
             put("leds", m.ledCount)
             put("ble_seq", m.bleSeq)
             put("app", JSONObject().apply {
