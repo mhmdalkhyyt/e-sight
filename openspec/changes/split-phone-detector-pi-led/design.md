@@ -22,7 +22,7 @@ Numbers below marked *estimate* are not measured. The phone figures come from ve
 - Using the CarTablet's camera or running code on it.
 - Cloud processing, accounts, or anything that needs mobile data.
 - iPhone support.
-- Deciding the Rust rewrite (see D8 for what this design does to that question).
+- A Rust rewrite (ruled out by MK on 2026-12-31). Both nodes use their platform's usual language: Kotlin on the phone, Python on the Pi.
 - Removing the standalone all-on-Pi mode.
 
 ## Architecture at a glance
@@ -127,9 +127,9 @@ The simulator becomes the reference "detector node" for development:
 - Virtual LED node: the same LED node code with the existing `VirtualStrip`/HUD output, listening on UDP, so the whole chain runs on one Windows PC.
 - Protocol test vectors (example messages and expected LED states) shared by the Python code and the Android app's unit tests.
 
-### D8. What this does to the Rust question
+### D8. Languages
 
-It mostly answers it. The heavy part moves to the phone, where the natural stack is Kotlin plus Qualcomm/LiteRT runtimes, and Rust gains nothing there because inference runs on the NPU. The Pi side becomes a small daemon (receive, map, render) whose speed doesn't matter. Rust would still give it a sub-second start and ~5 MB RAM instead of ~30-40 MB, which is nice for a device that boots with the ignition, but it is optional. **Recommendation:** write the LED node in Python first (it reuses `LEDDisplay` and the simulator), and only rewrite it in Rust if start-up time or reliability in the car turns out to be a problem. What stays compatible: config.yaml, `LEDDisplay` behaviour, the simulator, and the standalone Pi mode.
+Kotlin on the phone, because the NPU runtimes (Qualcomm QNN, LiteRT) and CameraX are Android-native, and inference speed comes from the NPU rather than the language. Python on the Pi: the LED node is a small daemon (receive, map, render) that reuses `LEDDisplay` and shares the protocol code with the PC simulator. What stays compatible: config.yaml, `LEDDisplay` behaviour, the simulator, and the standalone Pi mode.
 
 ### D9. Calibration
 
@@ -143,7 +143,7 @@ Estimates, not measured. LED node only, no camera or model on the Pi:
 | | All on Pi today (estimate from analysis) | LED node (estimate) |
 |---|---|---|
 | CPU | 3-4 cores busy, 2-4 FPS at 320 px | <5% of one core (20-30 messages/s, 60-LED frame ~2 ms DMA) |
-| RAM | ~155 MB (ncnn process) | ~30-40 MB Python incl. BlueZ D-Bus client; ~5 MB if later in Rust |
+| RAM | ~155 MB (ncnn process) | ~30-40 MB Python incl. BlueZ D-Bus client |
 | Camera-to-LED delay | ~250-500 ms | 50-100 ms total: phone capture 30-50, detect 2-6, track <1, BLE 10-30, render <5 |
 | Recall on JAAD 0001-0009 | 28% (n320) | 64-70% (n640 band / full, measured on x86) |
 

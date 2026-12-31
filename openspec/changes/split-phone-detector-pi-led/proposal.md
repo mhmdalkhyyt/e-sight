@@ -4,7 +4,7 @@
 
 On a Pi 3B+ the whole pipeline (camera, YOLO, LEDs) is slow, and the 320 px model it can afford misses most distant pedestrians (28% recall on JAAD clips 0001-0009 vs 70% for a 640 px model, see `/analysis/missed-pedestrian/findings.md` in project files). The owner's Samsung S23+ already sits in a car mount and has an NPU that runs YOLO11n at 640 px in a few milliseconds, so moving perception to the phone should cut camera-to-LED delay from an estimated 250-500 ms to 50-100 ms and roughly double recall, while the Pi only drives the strip.
 
-**This moves toward the new architecture under evaluation** (see `openspec/config.yaml` context). It does not decide the Rust question; it shrinks it (design.md, D8).
+**This is a new architecture** (see `openspec/config.yaml` context). The Pi side stays in Python; a Rust rewrite has been ruled out.
 
 ## What Changes
 
