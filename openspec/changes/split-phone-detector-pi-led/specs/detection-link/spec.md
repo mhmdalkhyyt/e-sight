@@ -55,3 +55,14 @@ The same message bytes SHALL be carried over Bluetooth Low Energy (a GATT charac
 #### Scenario: Message size
 - **WHEN** a message holds 8 targets
 - **THEN** its encoded size is at most 64 bytes
+
+### Requirement: LED node status report
+The LED node SHALL send a status message to the detector once a second, over the same transport, holding whether the link is up, the idle marker, LED strip errors, simulated strip, undervoltage and throttling, the last sequence number shown, the received rate, counts of lost, out-of-order and invalid messages, CPU temperature, seconds since boot and which target LEDs are lit.
+
+#### Scenario: Debug screen on the phone
+- **WHEN** the phone is connected and sending at 30 messages per second
+- **THEN** within 2 seconds it receives a status showing link up and a rate close to 30
+
+#### Scenario: Pi power supply too weak
+- **WHEN** the Pi firmware reports undervoltage
+- **THEN** the next status message has the undervoltage flag set

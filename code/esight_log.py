@@ -172,15 +172,50 @@ def _run(cmd: List[str], timeout: float = 2.0) -> Optional[str]:
         return None
 
 
+_THROTTLED_SYSFS = '/sys/devices/platform/soc/soc:firmware/get_throttled'
+_throttled_cache = (0.0, None)
+
+
+def read_throttled(max_age: float = 10.0) -> Optional[int]:
+    """
+    The Pi firmware's throttle bits (0x1 undervoltage now, 0x2 frequency
+    capped, 0x4 throttled, 0x8 soft temperature limit; 0x10000 and up: the
+    same since boot), or None off a Pi. Reads sysfs when the kernel has it,
+    otherwise runs vcgencmd at most every max_age seconds.
+    """
+    global _throttled_cache
+    raw = _read(_THROTTLED_SYSFS)
+    if raw:
+        try:
+            return int(raw, 16)
+        except ValueError:
+            pass
+    t, value = _throttled_cache
+    if time.monotonic() - t >= max_age:
+        out = _run(['vcgencmd', 'get_throttled'])
+        try:
+            value = int(out.split('=')[1], 16) if out and '=' in out else None
+        except ValueError:
+            value = None
+        _throttled_cache = (time.monotonic(), value)
+    return value
+
+
+def read_cpu_temp() -> Optional[float]:
+    """CPU temperature in degrees C, or None"""
+    raw = _read('/sys/class/thermal/thermal_zone0/temp')
+    return int(raw) / 1000 if raw and raw.lstrip('-').isdigit() else None
+
+
 def health_line() -> str:
     """CPU temperature, throttle flags, load, memory and registered sources"""
     parts = []
-    temp = _read('/sys/class/thermal/thermal_zone0/temp')
-    if temp and temp.isdigit():
-        parts.append(f"temp={int(temp) / 1000:.1f}C")
-    throttled = _run(['vcgencmd', 'get_throttled'])  # 0x50005 = undervoltage now and since boot
-    if throttled:
-        parts.append(throttled.replace('throttled=', 'throttled='))
+    temp = read_cpu_temp()
+    if temp is not None:
+        parts.append(f"temp={temp:.1f}C")
+    throttled = read_throttled(max_age=0)  # 0x50005 = undervoltage now and since boot
+    if throttled is not None:
+        parts.append(f"throttled={throttled:#x}")
     if hasattr(os, 'getloadavg'):
         parts.append("load={:.2f}/{:.2f}/{:.2f}".format(*os.getloadavg()))
     status = _read('/proc/self/status')

@@ -111,6 +111,10 @@ python led_node.py --test
 .\dev\dev.cmd drive.mp4 --send 192.168.1.20
 ```
 
+With `--send` the HUD gets one more line with the LED node's own report: link
+up or down, messages per second, lost messages, which LEDs it lit, its
+temperature and undervoltage. "no status" means the node isn't reachable.
+
 Pause the video or close the simulator and the node's strip goes dark within
 `link.timeout` (0.5 s), then shows the dim idle marker after 2 s. Windows may
 ask to allow Python through the firewall the first time `led_node.py` listens.

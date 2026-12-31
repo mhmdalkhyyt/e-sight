@@ -19,7 +19,8 @@ import queue
 import threading
 from typing import Optional
 
-from .protocol import BLE_ECHO_UUID, BLE_NAME, BLE_SCENE_UUID, BLE_SERVICE_UUID, HEADER
+from .protocol import (BLE_ECHO_UUID, BLE_NAME, BLE_SCENE_UUID, BLE_SERVICE_UUID, BLE_STATUS_UUID,
+                       HEADER, STATUS)
 
 
 class BleReceiver:
@@ -72,6 +73,10 @@ class BleReceiver:
             BLE_SERVICE_UUID, BLE_ECHO_UUID,
             GATTCharacteristicProperties.notify | GATTCharacteristicProperties.read,
             bytearray(HEADER.size), GATTAttributePermissions.readable)
+        await server.add_new_characteristic(
+            BLE_SERVICE_UUID, BLE_STATUS_UUID,
+            GATTCharacteristicProperties.notify | GATTCharacteristicProperties.read,
+            bytearray(STATUS.size), GATTAttributePermissions.readable)
         await server.start()
         self._server = server
 
@@ -92,6 +97,20 @@ class BleReceiver:
             echo = self._server.get_characteristic(BLE_ECHO_UUID)
             echo.value = bytearray(data[:HEADER.size])
             self._server.update_value(BLE_SERVICE_UUID, BLE_ECHO_UUID)
+
+    def send_status(self, data: bytes):
+        """Publish a Pi status message on the status characteristic (notify + read)"""
+        if self._server is None:
+            return
+
+        def publish():
+            try:
+                self._server.get_characteristic(BLE_STATUS_UUID).value = bytearray(data)
+                self._server.update_value(BLE_SERVICE_UUID, BLE_STATUS_UUID)
+            except Exception:
+                pass  # nobody subscribed, or the adapter went away; the next second tries again
+
+        self._loop.call_soon_threadsafe(publish)
 
     def recv(self, timeout: float) -> Optional[bytes]:
         """Wait up to timeout seconds for one message; None if nothing arrived"""

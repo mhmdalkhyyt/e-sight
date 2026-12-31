@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Shared by code/link/protocol.py and the Android app tests. Target fields are raw wire units: [track_id, bearing in 0.1 deg, width in 0.5 deg, confidence 0..255].",
+  "note": "Shared by code/link/protocol.py and the Android app tests. Target fields are raw wire units: [track_id, bearing in 0.1 deg, width in 0.5 deg, confidence 0..255]. status_vectors: Pi status messages (28 bytes, first byte 0x81); lit = target LED indices from the bitmap.",
   "vectors": [
     {
       "name": "heartbeat",
@@ -180,6 +180,67 @@
       "description": "Nine targets is over the limit",
       "hex": "010001002c01010000000001000000000100000000010000000001000000000100000000010000000001000000000100000000",
       "error": "ProtocolError"
+    }
+  ],
+  "status_vectors": [
+    {
+      "name": "waiting",
+      "description": "Pi up, no detector yet: idle marker, temperature unknown",
+      "hex": "8102000000000000000000000080002a0000003c0000000000000000",
+      "decoded": {
+        "flags": 2,
+        "last_seq": 0,
+        "rx_rate_x10": 0,
+        "lost": 0,
+        "stale": 0,
+        "invalid": 0,
+        "cpu_temp_x10": -32768,
+        "lit_targets": 0,
+        "uptime_s": 42,
+        "led_count": 60,
+        "lit": []
+      }
+    },
+    {
+      "name": "running",
+      "description": "Link up at 29.5 msg/s, one person at LED 30 (neighbours are not in the bitmap), 48.3 C",
+      "hex": "8101d2042701030001000000e30101100e00003c0000004000000000",
+      "decoded": {
+        "flags": 1,
+        "last_seq": 1234,
+        "rx_rate_x10": 295,
+        "lost": 3,
+        "stale": 1,
+        "invalid": 0,
+        "cpu_temp_x10": 483,
+        "lit_targets": 1,
+        "uptime_s": 3600,
+        "led_count": 60,
+        "lit": [
+          30
+        ]
+      }
+    },
+    {
+      "name": "trouble",
+      "description": "Undervoltage now and since boot, throttled, LED strip error, two targets at the ends",
+      "hex": "8175ffff9600ffff02000700ceff0200286bee3c0100000000000008",
+      "decoded": {
+        "flags": 117,
+        "last_seq": 65535,
+        "rx_rate_x10": 150,
+        "lost": 65535,
+        "stale": 2,
+        "invalid": 7,
+        "cpu_temp_x10": -50,
+        "lit_targets": 2,
+        "uptime_s": 4000000000,
+        "led_count": 60,
+        "lit": [
+          0,
+          59
+        ]
+      }
     }
   ]
 }

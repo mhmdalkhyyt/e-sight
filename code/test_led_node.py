@@ -181,6 +181,23 @@ class NodeTest(unittest.TestCase):
         self.step(0.6, msg(0, 20.0))  # sender restarted from 0 after a gap
         self.assertEqual(self.targets(), [49])  # 20° -> 49.2
 
+    def test_status_report(self):
+        from link.protocol import ST_IDLE, ST_LINK_UP, ST_SIMULATED, decode_status, encode_status
+        self.config['mode']['test'] = True
+        st = self.node.status()
+        self.assertFalse(st.flags & ST_LINK_UP)
+        self.step(2.1)
+        self.assertTrue(self.node.status().flags & ST_IDLE)
+        self.node.simulated = True
+        self.step(0, msg(1, 0.0))
+        for seq in (2, 3, 6, 7):  # 4 and 5 lost
+            self.step(0.05, msg(seq, 0.0))
+        self.clock.t += 0.8
+        st = decode_status(encode_status(self.node.status()))
+        self.assertEqual(st.flags & (ST_LINK_UP | ST_IDLE | ST_SIMULATED), ST_LINK_UP | ST_SIMULATED)
+        self.assertEqual((st.last_seq, st.lost, st.lit_targets, st.lit, st.led_count), (7, 2, 1, [30], 60))
+        self.assertAlmostEqual(st.rx_rate, 5.0, places=1)  # 5 scenes since the last status, 1.0 s ago
+
     def test_garbage_ignored(self):
         self.step(0, msg(1, 0.0))
         self.step(0.01, b'\x01\x00\x02')
@@ -243,6 +260,16 @@ class UdpTest(unittest.TestCase):
             echo, _ = tx.sock.recvfrom(64)
             self.assertEqual(echo, data[:6])
             self.assertIsNone(rx.recv(0.01))
+            from link.protocol import Status, encode_status
+            rx.send_status(encode_status(Status(last_seq=7, lit=[3])))
+            tx.sock.settimeout(None)
+            tx.sock.setblocking(False)
+            import time
+            for _ in range(50):
+                if tx.poll_status():
+                    break
+                time.sleep(0.01)
+            self.assertEqual((tx.status.last_seq, tx.status.lit), (7, [3]))
         except socket.timeout:
             self.fail("no UDP echo")
         finally:
@@ -263,6 +290,7 @@ class LogTest(unittest.TestCase):
             self.assertEqual(names, ['esight.log', 'esight.log.1', 'esight.log.2'])
             total = sum(p.stat().st_size for p in Path(d).iterdir())
             self.assertLess(total, 3 * 2200)
+            log._f.close()
             self.assertIn('line 499', (Path(d) / 'esight.log').read_text())
             self.assertRegex((Path(d) / 'esight.log').read_text(),
                              r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z mono=\d+\.\d{3} line')

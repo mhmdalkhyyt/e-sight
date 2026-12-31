@@ -38,6 +38,7 @@ Go on when: the strip follows the clips and blanks within half a second of the s
 - [ ] 3.4 Add a send mode and a virtual LED node to `code/dev/`; verify a JAAD clip lights the virtual strip on Windows and the real strip over home Wi-Fi (code done: `--send`, and `led_node.py --test` is the virtual node; verified on Linux only, waiting for MK's Windows and real-strip run)
 - [x] 3.5 Add `mode.role` (`standalone` | `led_node`) to `run.sh` / `e-sight.service`, default `standalone`; update README, SETUP and AGENTS.md (through `esight.py`)
 - [x] 3.7 Crash-safe log on the Pi (`esight_log.py`, both modes) and `logdump.py` to bundle logs + system info; verify rotation stays bounded and a Python crash and a segfault both leave a trace (MK asked 2026-12-31; checked on Linux x86, not yet on a Pi)
+- [x] 3.8 Pi status report for the phone's connection debug screen (status message once a second over BLE/UDP, HUD line in the simulator; MK asked 2026-12-31, format agreed with the phone app thread; checked on Linux x86)
 - [ ] 3.6 Measure CPU and RAM of the LED node on the real Pi 3B+; record in design.md
 
 ## 4. Build the real phone app

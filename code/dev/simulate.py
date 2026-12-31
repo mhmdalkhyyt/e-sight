@@ -28,7 +28,8 @@ import cv2  # noqa: E402
 from detection import map_detections_to_leds, rejection_reason  # noqa: E402
 from detector import create_detector  # noqa: E402
 from led_display import LEDDisplay  # noqa: E402
-from link.protocol import Scene, Target, encode  # noqa: E402
+from link.protocol import (ST_IDLE, ST_LED_ERROR, ST_LINK_UP, ST_SIMULATED, ST_THROTTLED,  # noqa: E402
+                           ST_UNDERVOLT, Scene, Target, encode)
 from link.udp import UdpSender  # noqa: E402
 
 from settings import DEV_DIR, load_settings  # noqa: E402
@@ -69,6 +70,19 @@ def scene_for(mapped, det_w: int, seq: int, config: dict) -> Scene:
                       width=(x2 - x1) / det_w * fov, confidence=conf)
                for i, (x1, y1, x2, y2, conf, led_idx, *_) in enumerate(mapped) if led_idx is not None]
     return Scene(seq=seq & 0xFFFF, ttl_ms=config['link']['ttl_ms'], targets=targets)
+
+
+def pi_status_line(sender: UdpSender) -> str:
+    """One HUD line with the LED node's latest status report"""
+    st = sender.poll_status()
+    if st is None or time.monotonic() - sender.status_time > 3:
+        return f"LED node {sender.addr[0]}: no status (not running, or firewall)"
+    flags = [name for bit, name in ((ST_LINK_UP, 'link up'), (ST_IDLE, 'idle'), (ST_LED_ERROR, 'LED ERROR'),
+                                    (ST_SIMULATED, 'simulated'), (ST_UNDERVOLT, 'UNDERVOLTAGE'),
+                                    (ST_THROTTLED, 'throttled')) if st.flags & bit]
+    temp = f"{st.cpu_temp:.0f}C" if st.cpu_temp is not None else "-"
+    return (f"LED node: {', '.join(flags) or 'link down'}  {st.rx_rate:.1f} msg/s  lost {st.lost}"
+            f"  LEDs {st.lit or '-'}  {temp}")
 
 
 def main(argv=None):
@@ -214,6 +228,8 @@ def main(argv=None):
                 + (f"  emulating {s['detect_fps']:g} det/s" if s['detect_fps'] else ""),
                 f"persons {valid}/{len(mapped)}  LEDs lit {strip.lit() or '-'}",
             ]
+            if sender:
+                status.append(pi_status_line(sender))
             hud = draw_hud(frame.copy(), strip, mapped, (w / det_w, h / det_h), config,
                            status, s['hud'], show_boxes)
 

@@ -25,7 +25,10 @@ from typing import List, Optional, Sequence, Tuple
 from esight_config import load_config
 from esight_log import add_health, setup_logging
 from led_display import LEDDisplay, LEDError, create_strip
-from link.protocol import ProtocolError, Scene, VersionError, decode, seq_newer
+from esight_log import read_cpu_temp, read_throttled
+from link.protocol import (ST_IDLE, ST_LED_ERROR, ST_LINK_UP, ST_SIMULATED, ST_TEMP_LIMIT, ST_THROTTLED,
+                           ST_UNDERVOLT, ST_UNDERVOLT_BOOT, ProtocolError, Scene, Status, VersionError,
+                           decode, encode_status, seq_newer)
 
 
 class BearingMapper:
@@ -87,7 +90,10 @@ class LEDNode:
         self.started = clock()
         self.connected = False
         self.idle = False
-        self.stats = {'received': 0, 'shown': 0, 'invalid': 0, 'stale': 0, 'version': 0}
+        self.stats = {'received': 0, 'shown': 0, 'invalid': 0, 'stale': 0, 'version': 0, 'lost': 0}
+        self.simulated = bool(config['mode'].get('test'))
+        self._rate_t = clock()
+        self._rate_shown = 0
         self._bad_versions = set()
 
     def handle(self, data: bytes) -> bool:
@@ -113,6 +119,8 @@ class LEDNode:
             self.stats['stale'] += 1  # duplicate or reordered (UDP)
             return False
 
+        if link_alive and self.last_seq is not None:
+            self.stats['lost'] += ((scene.seq - self.last_seq) & 0xFFFF) - 1  # gaps in seq
         self.last_valid = now
         self.last_seq = scene.seq
         self.stats['shown'] += 1
@@ -135,7 +143,40 @@ class LEDNode:
         """Link counters for the periodic health line in the log"""
         s = self.stats
         return (f"link connected={int(self.connected)} seq={self.last_seq} rx={s['received']} "
-                f"shown={s['shown']} stale={s['stale']} invalid={s['invalid']} version={s['version']}")
+                f"shown={s['shown']} lost={s['lost']} stale={s['stale']} invalid={s['invalid']} "
+                f"version={s['version']}")
+
+    def status(self) -> Status:
+        """
+        Pi status for the detector's debug screen. The message rate is
+        averaged since the previous call, so call it once a second.
+        """
+        now = self.clock()
+        dt = now - self._rate_t
+        rate = (self.stats['shown'] - self._rate_shown) / dt if dt > 0 else 0.0
+        self._rate_t, self._rate_shown = now, self.stats['shown']
+
+        flags = 0
+        if self.connected:
+            flags |= ST_LINK_UP
+        if self.idle:
+            flags |= ST_IDLE
+        if self.display.failed:
+            flags |= ST_LED_ERROR
+        if self.simulated:
+            flags |= ST_SIMULATED
+        throttled = read_throttled()
+        if throttled:
+            for bit, flag in ((0x1, ST_UNDERVOLT), (0x10000, ST_UNDERVOLT_BOOT),
+                              (0x6, ST_THROTTLED), (0x8, ST_TEMP_LIMIT)):
+                if throttled & bit:
+                    flags |= flag
+        lit = self.display.shown_targets()
+        s = self.stats
+        return Status(flags=flags, last_seq=self.last_seq or 0, rx_rate=rate, lost=s['lost'],
+                      stale=s['stale'], invalid=s['invalid'] + s['version'], cpu_temp=read_cpu_temp(),
+                      lit_targets=len(lit), uptime_s=int(time.monotonic()),
+                      led_count=self.mapper.led_count, lit=lit)
 
     def _map(self, scene: Scene) -> List[Optional[int]]:
         return [self.mapper.led_for(t.bearing) for t in scene.targets]
@@ -228,12 +269,16 @@ def main(argv=None):
     node = LEDNode(display, config, debug=debug)
     add_health(node.health)
     exit_code = 0
+    next_status = time.monotonic() + 1.0
     try:
         while True:
             data = receiver.recv(timeout=0.02)
             if data is not None:
                 node.handle(data)
             node.tick()
+            if time.monotonic() >= next_status:  # status for the phone's debug screen
+                next_status += 1.0
+                receiver.send_status(encode_status(node.status()))
             if display._error:
                 raise display._error
     except KeyboardInterrupt:
@@ -245,7 +290,7 @@ def main(argv=None):
         receiver.close()
         display.stop()
         s = node.stats
-        print(f"📊 {s['received']} messages: {s['shown']} shown, {s['stale']} out of order, "
+        print(f"📊 {s['received']} messages: {s['shown']} shown, {s['lost']} lost, {s['stale']} out of order, "
               f"{s['invalid']} invalid, {s['version']} wrong version")
     sys.exit(exit_code)
 

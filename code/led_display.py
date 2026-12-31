@@ -98,6 +98,15 @@ class LEDDisplay:
         """Show or hide the idle marker (no detector connected)"""
         self._idle = idle
 
+    def shown_targets(self) -> list:
+        """Target LED indices on the strip right now (as last rendered)"""
+        shown = self._shown
+        return sorted(shown[0]) if shown else []
+
+    @property
+    def failed(self) -> bool:
+        return self._error is not None
+
     def stop(self):
         """Stop the render thread and turn off every LED"""
         self._stop.set()
