@@ -11,8 +11,8 @@ android {
         applicationId = "se.esight.probe"
         minSdk = 33
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2-spike"
+        versionCode = 3
+        versionName = "0.3-spike"
         ndk { abiFilters += "arm64-v8a" }
     }
 

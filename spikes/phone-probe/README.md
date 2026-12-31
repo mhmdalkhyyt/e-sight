@@ -14,9 +14,9 @@ It is not the product. It will be replaced by the real phone app (task group 6).
 - Shows what the model sees with green person boxes, plus FPS, time per stage, delay, phone heat status, battery temperature, screen and Android Auto state.
 - Keeps running in a foreground service when the screen is off or Android Auto is in front (notification with a *Stop* button).
 - Optional **Bluetooth link test**: sends detection-link v1 messages (dummy 8 targets, or the real detections) 30 times a second to the Pi; the Pi echoes each header back and the app measures round trip, lost messages and disconnects. Wire format and UUIDs: `docs/detection-link.md` (PR #13).
-- Logs to `Android/data/se.esight.probe/files/logs/`: a CSV row every 10 s and an events file. Times are UTC (`2026-12-31T21:58:03.412Z`), like the Pi's logs; BLE lines carry `link seq=` so both logs can be matched even if the Pi's clock is wrong.
+- Running logs stay private to the app (`Android/data/se.esight.probe/files/logs/`, capped at 50 MB, oldest deleted first): a CSV row every 10 s and an events file. Times are UTC (`2026-12-31T21:58:03.412Z`), like the Pi's logs; BLE lines carry `link seq=` so both logs can be matched even if the Pi's clock is wrong.
 - **Debug screen** (button on the main screen): the whole system on one page, each line marked OK / WARN / BAD. PHONE: detection FPS, ms per stage, delay, stalls, heat, battery, screen and Android Auto. LINK: Bluetooth state, send rate, lost messages, round trip, disconnects. PI: what the Pi reports once a second on the status characteristic `6e5e0003` (link seen, receive rate, lost/invalid counts, CPU temperature, undervoltage and throttling, LED strip error, which LEDs are lit). It makes sense with no Pi too: those sections just say "off" or "not connected".
-- **Crash-safe:** a Kotlin crash is written to `crash_*.txt` before the app dies; on the next start Android's record of why the app ended (native crash in the model runtime, ANR, killed for memory or battery) goes to `exit_reasons.txt`, with the native tombstone when Android keeps one. **Share log dump** zips everything (plus the app's logcat) as `esight-logs-phone-<UTC>.zip`.
+- **Crash-safe:** a Kotlin crash is written to `crash_*.txt` before the app dies; on the next start Android's record of why the app ended (native crash in the model runtime, ANR, killed for memory or battery) goes to `exit_reasons.txt`, with the native tombstone when Android keeps one. **Save log dump** zips everything (plus the app's logcat) as `esight-logs-phone-<UTC>.zip` into the shared **Download/E-sight/** folder (My Files, or over USB on a PC); **Share log dump** does the same and opens the share sheet. After a crash or a kill by the system, a dump is saved there automatically on the next start.
 
 ## Install
 
@@ -33,7 +33,7 @@ Newer builds install over the old one (same test key), keeping settings and logs
 3. Watch for 1 minute: boxes on the pedestrians, FPS, model ms.
 4. Tap *Runs on* to try GPU and CPU; tap *Model* for 320. Each change restarts detection in a second or two.
 5. Heat test: tick *max speed*, plug in the charger, leave it 20 minutes with the screen off.
-6. *Share log dump* and send the zip.
+6. *Save log dump*: the zip is in Download/E-sight on the phone. Send it over (Quick Share or USB).
 
 **Pass:** pedestrian boxed in video_0001 with 640; NPU or GPU at 640 gives at least 15 FPS; 20 minutes of max speed without a crash, with heat status staying at 2 (moderate) or lower.
 
@@ -43,7 +43,7 @@ Start everything **while parked**. Do not look at or touch the app while driving
 
 1. Phone in its mount, back camera seeing the road, charger in. *Source*: CAMERA, 640, NPU. *START*. Check boxes appear on people or a hand in front of the lens.
 2. Start Android Auto as usual (wired or wireless both fine). Let the screen turn off or show Android Auto.
-3. Drive about an hour. Afterwards, parked, open the app: the panel shows *stalls* and the uptime. *Share log dump*.
+3. Drive about an hour. Afterwards, parked, open the app: the panel shows *stalls* and the uptime. *Save log dump*.
 
 **Pass:** 0 stalls (no `STALL` lines in the events file), FPS in the CSV never below 10, heat status never 3 (severe) or higher, no entry in `exit_reasons.txt` for the drive, and `car_mode` true in the CSV (proves Android Auto was on).
 

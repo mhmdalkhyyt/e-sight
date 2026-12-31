@@ -71,6 +71,20 @@ class ProbeLog(context: Context) {
             try { File(logDir(context), name).appendText(text) } catch (_: Throwable) {}
         }
 
+        /** Running logs are capped at this size; the oldest files go first. */
+        private const val MAX_LOG_BYTES = 50L * 1024 * 1024
+
+        /** Delete the oldest log files until the folder is under [MAX_LOG_BYTES]. */
+        fun prune(context: Context) {
+            val files = logDir(context).listFiles()?.sortedBy { it.lastModified() } ?: return
+            var total = files.sumOf { it.length() }
+            for (f in files) {
+                if (total <= MAX_LOG_BYTES) break
+                total -= f.length()
+                f.delete()
+            }
+        }
+
         fun allLogs(context: Context): List<File> =
             File(context.getExternalFilesDir(null), "logs").listFiles()?.sortedBy { it.name } ?: emptyList()
     }

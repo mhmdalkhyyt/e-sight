@@ -85,6 +85,9 @@ object ProbeState {
     val stats = MutableStateFlow(ProbeStats())
     val frame = MutableStateFlow<ProbeFrame?>(null)
 
+    /** One-off message for the main screen (for example where a log dump was saved). */
+    val notice = MutableStateFlow<String?>(null)
+
     /** True while the main screen is visible, so the service only draws previews when someone looks. */
     @Volatile var previewWanted = false
 }

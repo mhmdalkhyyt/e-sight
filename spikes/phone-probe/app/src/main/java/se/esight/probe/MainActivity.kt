@@ -78,6 +78,14 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { ProbeState.stats.collect { showStats(it) } }
                 launch { ProbeState.frame.collect { overlay.frame = it; overlay.invalidate() } }
+                launch {
+                    ProbeState.notice.collect { msg ->
+                        if (msg != null) {
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                            ProbeState.notice.value = null
+                        }
+                    }
+                }
             }
         }
     }
@@ -137,12 +145,13 @@ class MainActivity : ComponentActivity() {
         startBtn = Button(this).apply {
             setOnClickListener { if (ProbeState.stats.value.running) stopService() else start() }
         }
-        val dumpBtn = Button(this).apply {
-            text = "Share log dump (zip)"
-            setOnClickListener {
-                try { LogDump.share(this@MainActivity, LogDump.build(this@MainActivity)) }
-                catch (t: Throwable) { Toast.makeText(this@MainActivity, "Dump failed: ${t.message}", Toast.LENGTH_LONG).show() }
-            }
+        val saveDumpBtn = Button(this).apply {
+            text = "Save log dump to Download/E-sight"
+            setOnClickListener { dump(share = false) }
+        }
+        val shareDumpBtn = Button(this).apply {
+            text = "Share log dump"
+            setOnClickListener { dump(share = true) }
         }
         val debugBtn = Button(this).apply {
             text = "Debug screen (phone, link, Pi)"
@@ -150,7 +159,7 @@ class MainActivity : ComponentActivity() {
         }
         statsText = TextView(this).apply { setTextColor(Color.WHITE); typeface = Typeface.MONOSPACE; textSize = 11f }
 
-        for (v in listOf<View>(startBtn, sourceBtn, pickBtn, modelBtn, backendBtn, maxSpeedBox, bleBox, bleRealBox, debugBtn, dumpBtn, statsText)) {
+        for (v in listOf<View>(startBtn, sourceBtn, pickBtn, modelBtn, backendBtn, maxSpeedBox, bleBox, bleRealBox, debugBtn, saveDumpBtn, shareDumpBtn, statsText)) {
             panel.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         setContentView(root)
@@ -215,6 +224,23 @@ class MainActivity : ComponentActivity() {
             append("  disconnects ${b.disconnects}\n")
             append("log ${s.logFile}\n")
         }
+    }
+
+    /** Build the dump off the main thread, always keep a copy in Download/E-sight, optionally share it. */
+    private fun dump(share: Boolean) {
+        Toast.makeText(this, "Collecting logs…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val zip = LogDump.build(this)
+                val where = LogDump.saveToDownloads(this, zip)
+                runOnUiThread {
+                    Toast.makeText(this, "Saved to $where", Toast.LENGTH_LONG).show()
+                    if (share) LogDump.share(this, zip)
+                }
+            } catch (t: Throwable) {
+                runOnUiThread { Toast.makeText(this, "Dump failed: ${t.message}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
     }
 
     private fun loadConfig() = ProbeConfig(

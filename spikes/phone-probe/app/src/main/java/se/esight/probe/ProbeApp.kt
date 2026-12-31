@@ -3,9 +3,12 @@ package se.esight.probe
 import android.app.ActivityManager
 import android.app.Application
 import android.app.ApplicationExitInfo
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.PrintWriter
@@ -34,21 +37,34 @@ class ProbeApp : Application() {
                 "$now CRASH in thread ${thread.name}\n${Build.MODEL} Android ${Build.VERSION.RELEASE}\n$sw\n")
             previous?.uncaughtException(thread, e)
         }
-        Thread({ saveExitReasons(this) }, "exit-reasons").start()
+        Thread({
+            ProbeLog.prune(this)
+            val abnormal = saveExitReasons(this)
+            if (abnormal > 0) {
+                // The app died badly last time: keep a dump in Download/E-sight without being asked.
+                try {
+                    val where = LogDump.saveToDownloads(this, LogDump.build(this, saveExits = false))
+                    ProbeState.notice.value = "Last run ended with a crash or kill. Logs saved to $where"
+                } catch (_: Throwable) {}
+            }
+        }, "exit-reasons").start()
     }
 
     companion object {
         private fun stamp() = ProbeLog.utcFormat().format(Date()).replace(":", "").replace("-", "").replace(".", "_")
 
-        /** Save exit records we haven't saved yet (Android keeps the last few per app). */
-        fun saveExitReasons(context: Context) {
+        /**
+         * Save exit records we haven't saved yet (Android keeps the last few per app).
+         * Returns how many of them were abnormal (crash, ANR, killed by the system).
+         */
+        fun saveExitReasons(context: Context): Int {
             try {
                 val am = context.getSystemService(ActivityManager::class.java)
                 val prefs = context.getSharedPreferences("probe", Context.MODE_PRIVATE)
                 val lastSeen = prefs.getLong("lastExitTs", 0L)
                 val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 16)
                     .filter { it.timestamp > lastSeen }.sortedBy { it.timestamp }
-                if (infos.isEmpty()) return
+                if (infos.isEmpty()) return 0
                 val fmt = ProbeLog.utcFormat()
                 val sb = StringBuilder()
                 for (i in infos) {
@@ -71,8 +87,17 @@ class ProbeApp : Application() {
                 }
                 ProbeLog.writeNow(context, "exit_reasons.txt", sb.toString())
                 prefs.edit().putLong("lastExitTs", infos.last().timestamp).apply()
-            } catch (_: Throwable) {}
+                return infos.count { it.reason in ABNORMAL }
+            } catch (_: Throwable) {
+                return 0
+            }
         }
+
+        private val ABNORMAL = setOf(
+            ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR,
+            ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
+            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE, ApplicationExitInfo.REASON_FREEZER,
+        )
 
         fun reasonName(r: Int) = when (r) {
             ApplicationExitInfo.REASON_ANR -> "ANR"
@@ -95,10 +120,16 @@ class ProbeApp : Application() {
     }
 }
 
-/** Builds esight-logs-phone-<UTC time>.zip with every log, exit record and the app's logcat. */
+/**
+ * Log dump: esight-logs-phone-<UTC time>.zip with every log, exit record and the app's logcat.
+ * Saved to the shared Download/E-sight folder (MediaStore, no storage permission needed), so it
+ * shows up in My Files and over USB, and can also be shared directly.
+ */
 object LogDump {
-    fun build(context: Context): File {
-        ProbeApp.saveExitReasons(context)
+    const val FOLDER = "E-sight"
+
+    fun build(context: Context, saveExits: Boolean = true): File {
+        if (saveExits) ProbeApp.saveExitReasons(context)
         val stamp = ProbeLog.utcFormat().format(Date()).replace(":", "").replace("-", "").replace(".", "_")
         val dir = File(context.cacheDir, "dumps").also { it.mkdirs(); it.listFiles()?.forEach { f -> f.delete() } }
         val zip = File(dir, "esight-logs-phone-$stamp.zip")
@@ -120,6 +151,29 @@ object LogDump {
             z.closeEntry()
         }
         return zip
+    }
+
+    /** Copy [zip] to Download/E-sight/ and return the path as My Files shows it. */
+    fun saveToDownloads(context: Context, zip: File): String {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, zip.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Could not create the file in Download/$FOLDER")
+        try {
+            resolver.openOutputStream(uri)!!.use { out -> zip.inputStream().use { it.copyTo(out) } }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        } catch (t: Throwable) {
+            resolver.delete(uri, null, null)
+            throw t
+        }
+        return "Download/$FOLDER/${zip.name}"
     }
 
     fun share(context: Context, zip: File) {
