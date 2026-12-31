@@ -1,7 +1,7 @@
 # led-hud Specification
 
 ## Purpose
-Show where a detected person is by lighting one LED on a 60-LED WS281x strip used as a dashboard heads-up display, either on real hardware or in a terminal simulator. Describes `code/detection.py` (LED worker), `code/led_simulator.py` and `code/interface.py` on master (gen2).
+Show where a detected person is by lighting one LED on a 60-LED WS281x strip used as a dashboard heads-up display, either on real hardware or in a terminal simulator. Describes `code/led_display.py`, the LED setup in `code/detection.py`, `code/led_simulator.py` and `code/interface.py` on master.
 
 ## Requirements
 
@@ -24,21 +24,32 @@ In test mode the system SHALL use `LEDSimulator`, which accepts the same calls a
 - **THEN** no GPIO access is attempted and lit LEDs appear in the terminal
 
 ### Requirement: Target and neighbour pattern
-For each queued index the system SHALL light the target LED in `colors.target` and its immediate neighbours (when inside the strip) in `colors.neighbor` scaled by `colors.neighbor_dimming`, keep them lit for `led.duration` seconds, then turn those LEDs off.
+The system SHALL light every target LED currently shown in `colors.target` and the immediate neighbours of each (when inside the strip and not themselves targets) in `colors.neighbor` scaled by `colors.neighbor_dimming`. All other LEDs SHALL be off.
 
 #### Scenario: Person at the strip's left end
-- **WHEN** index 0 is queued
+- **WHEN** index 0 is shown
 - **THEN** LED 0 lights in the target colour, LED 1 lights in the dimmed neighbour colour, and no LED left of 0 is addressed
 
-### Requirement: Non-blocking LED updates
-LED updates SHALL run on a background worker thread fed by a queue so the detection loop never waits for the LED on-time. Indices outside `0..led.count-1` SHALL be ignored.
+### Requirement: Latest detections, non-blocking
+Each frame the detection loop SHALL hand the display the LED indices of that frame without waiting for the strip. An index SHALL stay lit until `led.duration` seconds after the last frame that contained it, and several indices SHALL be lit at the same time. A background render thread SHALL write the strip only when the set of lit LEDs changes. Indices outside `0..led.count-1` SHALL be ignored.
 
 #### Scenario: Several people in one frame
-- **WHEN** two detections queue indices 10 and 40 in the same frame
-- **THEN** the worker shows them one after the other, each for `led.duration`, while detection continues
+- **WHEN** one frame contains detections at indices 10 and 40
+- **THEN** both LEDs (with their neighbours) are lit at the same time while detection continues
+
+#### Scenario: Person leaves the scene
+- **WHEN** index 10 was last seen more than `led.duration` seconds ago
+- **THEN** LED 10 and its neighbours are off, so the HUD never shows a stale pedestrian
+
+### Requirement: LED failure stops the program
+If writing to the strip fails 3 times in a row, the system SHALL report the error, stop detection, turn off the strip as far as possible and exit with a non-zero status, so a dead HUD is never mistaken for an empty road.
+
+#### Scenario: Strip disconnected while running
+- **WHEN** three consecutive strip writes raise an error
+- **THEN** the program prints the LED error and exits with status 1
 
 ### Requirement: Strip cleared on exit
-On shutdown, including Ctrl+C, the system SHALL stop the LED worker and turn every LED off.
+On shutdown, including Ctrl+C, the system SHALL stop the render thread and turn every LED off.
 
 #### Scenario: User stops the program
 - **WHEN** the user presses Ctrl+C
