@@ -14,3 +14,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "esight-phone-probe"
 include(":app")
+
+// The shared decision code (kotlin/core), the same library the PC runner uses.
+includeBuild("../../kotlin")

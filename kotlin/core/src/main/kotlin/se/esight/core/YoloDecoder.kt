@@ -30,6 +30,26 @@ object YoloDecoder {
         return nms(scaled.sortedByDescending { it.conf }, iou, maxDet)
     }
 
+    /**
+     * Every person box scoring at least [floor], before NMS, in input pixels. The brain applies
+     * NMS and the thresholds, so it can also log near misses.
+     */
+    fun candidates(out: FloatArray, numAnchors: Int, size: Int, floor: Float): List<Box> {
+        val n = numAnchors
+        val cand = ArrayList<Box>()
+        val personRow = PERSON_ROW * n
+        var normalized = true
+        for (i in 0 until n) {
+            val s = out[personRow + i]
+            if (s < floor) continue
+            val cx = out[i]; val cy = out[n + i]; val w = out[2 * n + i]; val h = out[3 * n + i]
+            if (cx > 2f || cy > 2f) normalized = false
+            cand.add(Box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, s))
+        }
+        val k = if (normalized) size.toFloat() else 1f
+        return if (k == 1f) cand else cand.map { Box(it.x1 * k, it.y1 * k, it.x2 * k, it.y2 * k, it.conf) }
+    }
+
     fun nms(sorted: List<Box>, iouThr: Float, maxDet: Int): List<Box> {
         val keep = ArrayList<Box>()
         for (b in sorted) {

@@ -27,7 +27,14 @@ class Settings private constructor(private val props: Properties) {
     /** Time-to-live sent with each scene, milliseconds. */
     val ttlMs: Int get() = int("link.ttl_ms")
 
+    /** Boxes down to this score are logged as near misses (and can be replayed with a lower detect.conf). */
+    val logFloor: Float get() = float("log.floor")
+    /** At most this many near misses logged per frame. */
+    val maxNearMisses: Int get() = int("log.max_near_misses")
+
     fun get(key: String): String? = props.getProperty(key)
+
+    fun keys(): List<String> = props.stringPropertyNames().sorted()
 
     /** All keys and values, sorted, for start-up lines and logs. */
     fun describe(): String = props.stringPropertyNames().sorted().joinToString("  ") { "$it=${props.getProperty(it)}" }
@@ -52,6 +59,8 @@ class Settings private constructor(private val props: Properties) {
         require(maxDet > 0) { "detect.max_det must be > 0" }
         require(hfovDeg > 0f && hfovDeg < 180f) { "camera.hfov_deg must be 0..180" }
         require(ledCount in 1..255) { "led.count must be 1..255" }
+        require(logFloor in 0f..conf) { "log.floor must be between 0 and detect.conf" }
+        require(maxNearMisses >= 0) { "log.max_near_misses must be >= 0" }
         require(ttlMs in 1..65535) { "link.ttl_ms must be 1..65535" }
     }
 

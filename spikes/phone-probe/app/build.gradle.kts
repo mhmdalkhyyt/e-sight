@@ -60,6 +60,8 @@ android {
 
 dependencies {
     val camerax = "1.4.1"
+    // Shared with the PC runner: decode, decisions, bearings, wire format, settings (kotlin/core).
+    implementation("se.esight:core:1.0")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.lifecycle:lifecycle-service:2.8.7")
@@ -76,5 +78,4 @@ dependencies {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517")
 }

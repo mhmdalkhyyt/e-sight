@@ -26,7 +26,6 @@ import androidx.lifecycle.LifecycleService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 
 /**
  * Foreground service that keeps detection (and the optional BLE test) running with the screen off
@@ -39,7 +38,6 @@ class ProbeService : LifecycleService() {
         const val ACTION_STOP = "se.esight.probe.STOP"
         private const val CHANNEL = "probe"
         private const val NOTIF_ID = 1
-        private const val ASSUMED_HFOV_DEG = 70f // S23+ main camera, 16:9, about; only for the BLE demo bearings
 
         fun configToIntent(i: Intent, c: ProbeConfig): Intent = i.apply {
             putExtra("source", c.source.name)
@@ -85,6 +83,10 @@ class ProbeService : LifecycleService() {
     private var totalFrames = 0L
     @Volatile private var lastFrameNs = 0L
     @Volatile private var lastBoxes: List<Box> = emptyList()
+    /** The shared core's last decision (who to show, bearings, why), sent over BLE. */
+    @Volatile private var lastDecision: se.esight.core.Decision? = null
+    /** Shared decision code (kotlin/core), rebuilt when the model or threshold changes. */
+    @Volatile private var brain = se.esight.core.Brain()
     private var lastPreviewNs = 0L
 
     private var startedNs = 0L
@@ -216,7 +218,12 @@ class ProbeService : LifecycleService() {
             val t1 = SystemClock.elapsedRealtimeNanos()
             d.infer()
             val t2 = SystemClock.elapsedRealtimeNanos()
-            val boxes = d.postprocess(config.confThreshold)
+            val b = brain.takeIf { it.settings.modelSize == d.size && it.settings.conf == config.confThreshold }
+                ?: se.esight.core.Brain(se.esight.core.Settings.DEFAULT.overriding(mapOf(
+                    "model.size" to d.size.toString(), "detect.conf" to config.confThreshold.toString()))).also { brain = it }
+            val decision = b.decide(d.rawOutput(), d.numAnchors, d.content, f.captureNs / 1_000_000)
+            val boxes = decision.boxes
+            lastDecision = decision
             val t3 = SystemClock.elapsedRealtimeNanos()
             lastBoxes = boxes
             lastFrameNs = t3
@@ -259,13 +266,9 @@ class ProbeService : LifecycleService() {
                         // Real detections, but silent when frames stopped (as the real protocol says).
                         val d = detector ?: return@scheduleAtFixedRate
                         if (SystemClock.elapsedRealtimeNanos() - lastFrameNs > BleLink.TTL_MS * 1_000_000L) return@scheduleAtFixedRate
-                        val targets = lastBoxes.sortedBy { kotlin.math.abs((it.x1 + it.x2) / 2 - d.contentX0 - d.contentW / 2) }
-                            .mapIndexed { i, b ->
-                                val cxN = ((b.x1 + b.x2) / 2 - d.contentX0) / d.contentW - 0.5f
-                                val wDeg = (b.x2 - b.x1) / d.contentW * ASSUMED_HFOV_DEG
-                                WireTarget(i + 1, (cxN * ASSUMED_HFOV_DEG * 10).roundToInt(), (wDeg * 2).roundToInt(), (b.conf * 255).roundToInt())
-                            }
-                        link.send(targets, test = false)
+                        // The shared core decided who to show and their bearings (camera.hfov_deg) in onFrame.
+                        val dec = lastDecision ?: return@scheduleAtFixedRate
+                        link.send(dec.wire, test = false)
                     }
                 } catch (t: Throwable) {
                     log.event("BLE send error: ${t.message}")

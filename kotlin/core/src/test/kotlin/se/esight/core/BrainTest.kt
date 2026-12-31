@@ -52,6 +52,10 @@ class BrainTest {
         val (nm, _) = output(floatArrayOf(0.5f, 0.5f, 0.1f, 0.2f, 0.9f), floatArrayOf(322f / 640, 318f / 640, 60f / 640, 130f / 640, 0.8f), floatArrayOf(100f / 640, 300f / 640, 20f / 640, 40f / 640, 0.2f))
         val a = YoloDecoder.decode(px, n, 640, 0.3f, 0.45f, 50)
         val b = YoloDecoder.decode(nm, n, 640, 0.3f, 0.45f, 50)
+        // The brain path (candidates -> NMS -> thresholds) keeps the same boxes as the old decode.
+        val content = Content(0f, 0f, 640f, 640f)
+        assertEquals(a, Brain(s).decide(px, n, content, 0).boxes)
+        assertEquals(a, Brain(s).decide(nm, n, content, 0).boxes)
         assertEquals(1, a.size) // overlap merged, low score dropped
         assertEquals(a.size, b.size)
         assertEquals(a[0].x1, b[0].x1, 1e-3f); assertEquals(a[0].y2, b[0].y2, 1e-3f)
@@ -74,11 +78,24 @@ class BrainTest {
     }
 
     @Test
+    fun nearMissesAreLoggedWithTheirFate() {
+        val content = Content(0f, 0f, 1f, 1f)
+        val boxes = listOf(Box(0.1f, 0.1f, 0.2f, 0.4f, 0.8f), Box(0.11f, 0.1f, 0.21f, 0.4f, 0.7f), Box(0.6f, 0.1f, 0.65f, 0.3f, 0.2f))
+        val d = Brain(s).decide(boxes, content, 0)
+        assertEquals(listOf(Fate.SHOWN, Fate.LOW), d.detections.map { it.fate }) // overlap merged, 0.2 is a near miss
+        val few = Brain(s.overriding(mapOf("detect.max_det" to "1"))).decide(listOf(boxes[0], Box(0.5f, 0.1f, 0.6f, 0.4f, 0.6f)), content, 0)
+        assertEquals(listOf(Fate.SHOWN, Fate.MAX_DET), few.detections.map { it.fate })
+        val line = Trace.decisionFields(d, content)
+        assertEquals("\"det\":[[0.100,0.100,0.200,0.400,0.800,\"shown\"],[0.600,0.100,0.650,0.300,0.200,\"low\"]],\"led\":[8],\"tg\":[[0,1,-24.5,7.0,8]]", line)
+    }
+
+    @Test
     fun policyHookSeesTargets() {
-        val onlyFirst = ScenePolicy { t, _ -> t.take(1) }
+        val onlyFirst = ScenePolicy { t, _ -> t.drop(1).associate { it.trackId to "test" } }
         val content = Letterbox(640, 640, 640).content
         val d = Brain(s, onlyFirst).decide(listOf(Box(0f, 0f, 10f, 10f, 0.9f), Box(300f, 0f, 340f, 10f, 0.9f)), content, 0)
         assertEquals(1, d.targets.size)
         assertEquals(2, d.boxes.size)
+        assertEquals(listOf(Fate.SHOWN, "policy:test").sorted(), d.detections.map { it.fate }.sorted())
     }
 }

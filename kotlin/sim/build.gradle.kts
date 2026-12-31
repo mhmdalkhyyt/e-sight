@@ -1,4 +1,4 @@
-// PC simulator: plays video files through the shared core with the same model as the phone.
+// PC runner: puts video clips (or phone traces) through the shared core, no window. See kotlin/README.md.
 plugins {
     kotlin("jvm")
     application
@@ -17,6 +17,7 @@ val platforms = listOf("windows-x86_64", "linux-x86_64", "macosx-arm64", "macosx
 
 dependencies {
     implementation(project(":core"))
+    implementation("org.json:json:20250517")
     implementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")
     implementation("org.bytedeco:javacv:$javacpp") {
         // Only FFmpeg is used; skip OpenCV, FlyCapture and the other camera SDK bindings.
@@ -45,5 +46,5 @@ dependencies {
 application {
     applicationName = "esight-sim"
     mainClass.set("se.esight.sim.MainKt")
-    applicationDefaultJvmArgs = listOf("-Xmx1g", "-Dsun.java2d.uiScale.enabled=true")
+    applicationDefaultJvmArgs = listOf("-Xmx1g", "-Djava.awt.headless=true")
 }

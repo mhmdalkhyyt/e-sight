@@ -3,3 +3,4 @@
 #   pip install torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
 ultralytics==8.4.271
 litert-torch==0.12.0
+onnx==1.20.1

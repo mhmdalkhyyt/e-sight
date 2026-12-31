@@ -14,6 +14,12 @@ enum class Backend { NPU, GPU, CPU }
 enum class ModelChoice(val asset: String, val label: String) {
     N640("yolo11n_640_float32.tflite", "YOLO11n 640"),
     N320("yolo11n_320_float32.tflite", "YOLO11n 320 (same size as the Pi)"),
+    ;
+
+    companion object {
+        /** The model for a size from the shared settings (model.size). */
+        fun forSize(size: Int) = if (size == 320) N320 else N640
+    }
 }
 
 /** Everything the user can choose on the main screen. */
@@ -22,17 +28,18 @@ data class ProbeConfig(
     /** Playlist: one or more video files, played in order and looped. */
     val videoUris: List<Uri> = emptyList(),
     val videoMaxSpeed: Boolean = false,
-    val model: ModelChoice = ModelChoice.N640,
+    val model: ModelChoice = ModelChoice.forSize(se.esight.core.Settings.DEFAULT.modelSize),
     val backend: Backend = Backend.NPU,
     val bleEnabled: Boolean = false,
     val bleSendDetections: Boolean = false,
-    val confThreshold: Float = 0.30f,
+    /** From the shared settings file (kotlin/core esight.properties), like the PC runner. */
+    val confThreshold: Float = se.esight.core.Settings.DEFAULT.conf,
     /** Debug overlay: write the LED each person maps to and draw the strip (UI only). */
     val showLeds: Boolean = false,
 )
 
 /** One detected person in model-input pixels (letterboxed square of side [ProbeFrame.size]). */
-data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val conf: Float)
+typealias Box = se.esight.core.Box
 
 /** A preview frame for the screen: what the model saw plus the boxes it found. */
 class ProbeFrame(
