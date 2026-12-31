@@ -8,6 +8,3 @@ PyYAML>=6.0
 
 # Optional: Bluetooth link (link.transport "ble")
 # bless>=0.2.6   (uses BlueZ over D-Bus)
-
-# The Python PC simulator has its own list, requirements-dev.txt.
-# Never install that one on the Pi.

@@ -45,15 +45,17 @@ python3 -m unittest test_led_node -v      # message format and fail-safe checks
 
 ### Feed it from a PC with a video
 
-The Python dev simulator plays a video through a person detector and sends the detections to the LED node, like the phone does:
+The windowless Kotlin PC runner puts video clips through the phone app's shared decision core (`kotlin/core`) and can send detections to the LED node over UDP:
 
 ```powershell
 cd code
-python led_node.py --test                     # terminal 1
-.\dev\dev.cmd C:\videos\drive.mp4 --send 127.0.0.1   # terminal 2 (./dev/dev.sh on Linux/macOS)
+.\dev\clips.cmd dev\videos\JAAD_clips\video_0001.mp4 --with-pi   # Windows: starts led_node.py --test too
+# Or separately (Linux/macOS: ./dev/clips.sh):
+python3 led_node.py --test                                       # terminal 1
+.\dev\clips.cmd drive.mp4 --send 127.0.0.1 --realtime            # terminal 2
 ```
 
-It still uses the old Pi detector and will be replaced; see [code/dev/README.md](code/dev/README.md).
+See [code/dev/README.md](code/dev/README.md) for options and trace replay.
 
 ---
 
