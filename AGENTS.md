@@ -112,8 +112,8 @@ This repo uses [OpenSpec](https://openspec.dev) 2.x. Specs live in `openspec/spe
 
 ## Work in flight (as of 2026-12-31)
 
-No open code pull requests. The LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-free ncnn runtime (#7) and PC dev simulator (#8) merged into master on 2026-12-31; #4 (Docker) and #5 (old detection fix) were closed as obsolete.
+Open: PR #13 (Pi LED node, simulator send mode, crash-safe log + `logdump.py`). The LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-free ncnn runtime (#7) and PC dev simulator (#8) merged into master on 2026-12-31; #4 (Docker) and #5 (old detection fix) were closed as obsolete.
 
 - None of the merged speed work has been measured on a real Pi 3B+ yet. Measure FPS and memory there before further performance or architecture work.
 - A new architecture is being evaluated, not decided. A Rust rewrite was ruled out on 2026-12-31.
-- OpenSpec change `split-phone-detector-pi-led` (PR #12): phone app detects and sends bearings over BLE, Pi becomes an LED node. Step 3 (Pi LED node, simulator send mode) is on the PR stacked on #12; the phone app and BLE link spikes (steps 1-2) run in parallel. The LED node and BLE transport have not run on a real Pi yet.
+- OpenSpec change `split-phone-detector-pi-led` (plan merged in #12, not archived): phone app detects and sends bearings over BLE, Pi becomes an LED node. Step 3 (Pi LED node) is PR #13; the phone app and BLE link spikes (steps 1-2) run in parallel. The LED node, the log and the BLE transport have not run on a real Pi yet.
