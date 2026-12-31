@@ -1,0 +1,75 @@
+# Builds the throw-away phone test app (spikes/phone-probe) and publishes the APK as the
+# "phone-probe-latest" pre-release, so it can be downloaded straight onto the phone.
+name: phone-probe APK
+
+on:
+  push:
+    paths:
+      - "spikes/phone-probe/**"
+      - ".github/workflows/phone-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phone-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spikes/phone-probe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache exported models
+        id: models
+        uses: actions/cache@v4
+        with:
+          path: spikes/phone-probe/app/src/main/assets/*.tflite
+          key: yolo11n-litert-${{ hashFiles('spikes/phone-probe/tools/export_models.py', 'spikes/phone-probe/tools/requirements-export.txt') }}
+
+      - uses: actions/setup-python@v5
+        if: steps.models.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.13"
+
+      - name: Export YOLO11n to LiteRT
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r tools/requirements-export.txt
+          python tools/export_models.py
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/esight-probe.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esight-probe-apk
+          path: spikes/phone-probe/out/esight-probe.apk
+
+      - name: Publish pre-release phone-probe-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete phone-probe-latest --yes --cleanup-tag || true
+          gh release create phone-probe-latest out/esight-probe.apk \
+            --prerelease --target "${GITHUB_SHA}" \
+            --title "Phone probe test app (latest build)" \
+            --notes "Throw-away test app for spikes S1/S2, built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Install steps: spikes/phone-probe/README.md"

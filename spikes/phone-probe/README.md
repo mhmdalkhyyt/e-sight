@@ -1,0 +1,70 @@
+# E-sight phone probe (spikes S1 and S2)
+
+A throw-away Android test app for the Samsung S23+. It answers two questions before the phone-detects / Pi-lights architecture (OpenSpec change `split-phone-detector-pi-led`) is built:
+
+- **S1:** can the phone run person detection for an hour in the car, with Android Auto on and the screen off, without stopping or overheating?
+- **S2:** is Bluetooth LE from the phone to the Pi 3B+ fast and reliable enough?
+
+It is not the product. It will be replaced by the real phone app (task group 6).
+
+## What it does
+
+- Runs YOLO11n (640 or 320 px) on the **NPU** (Qualcomm QNN), the **GPU** or the **CPU**. If the NPU fails to load it falls back to GPU, then CPU, and says so.
+- Input from the **back camera** or a **video file** on the phone (button: *Source*). Video plays in real time like a camera; *max speed* processes every frame as fast as possible to heat the phone up.
+- Shows what the model sees with green person boxes, plus FPS, time per stage, delay, phone heat status, battery temperature, screen and Android Auto state.
+- Keeps running in a foreground service when the screen is off or Android Auto is in front (notification with a *Stop* button).
+- Optional **Bluetooth link test**: sends detection-link v1 messages (dummy 8 targets, or the real detections) 30 times a second to the Pi; the Pi echoes each header back and the app measures round trip, lost messages and disconnects. Wire format and UUIDs: `docs/detection-link.md` (PR #13).
+- Logs to `Android/data/se.esight.probe/files/logs/`: a CSV row every 10 s and an events file. Times are UTC (`2026-12-31T21:58:03.412Z`), like the Pi's logs; BLE lines carry `link seq=` so both logs can be matched even if the Pi's clock is wrong.
+- **Crash-safe:** a Kotlin crash is written to `crash_*.txt` before the app dies; on the next start Android's record of why the app ended (native crash in the model runtime, ANR, killed for memory or battery) goes to `exit_reasons.txt`, with the native tombstone when Android keeps one. **Share log dump** zips everything (plus the app's logcat) as `esight-logs-phone-<UTC>.zip`.
+
+## Install
+
+1. On the phone, download `esight-probe.apk` (from the thread, or the `phone-probe-latest` pre-release on GitHub).
+2. Open it. Android asks to allow installs from that app (Chrome / My Files): allow, then *Install*. If Play Protect warns about an unknown app, choose *Install anyway*; it is signed with a throw-away test key.
+3. Open **E-sight probe**. On *START* allow Camera and Notifications (and Nearby devices for Bluetooth).
+
+Newer builds install over the old one (same test key), keeping settings and logs.
+
+## Test 1: at home with a video file (no car needed)
+
+1. Put `video_0001.mp4` (a JAAD clip) on the phone, for example download it from the thread into *Downloads*.
+2. Tap *Source* until it says VIDEO FILE and choose the clip. Model 640, runs on NPU. *START*.
+3. Watch for 1 minute: boxes on the pedestrians, FPS, model ms.
+4. Tap *Runs on* to try GPU and CPU; tap *Model* for 320. Each change restarts detection in a second or two.
+5. Heat test: tick *max speed*, plug in the charger, leave it 20 minutes with the screen off.
+6. *Share log dump* and send the zip.
+
+**Pass:** pedestrian boxed in video_0001 with 640; NPU or GPU at 640 gives at least 15 FPS; 20 minutes of max speed without a crash, with heat status staying at 2 (moderate) or lower.
+
+## Test 2: in the car (S1)
+
+Start everything **while parked**. Do not look at or touch the app while driving.
+
+1. Phone in its mount, back camera seeing the road, charger in. *Source*: CAMERA, 640, NPU. *START*. Check boxes appear on people or a hand in front of the lens.
+2. Start Android Auto as usual (wired or wireless both fine). Let the screen turn off or show Android Auto.
+3. Drive about an hour. Afterwards, parked, open the app: the panel shows *stalls* and the uptime. *Share log dump*.
+
+**Pass:** 0 stalls (no `STALL` lines in the events file), FPS in the CSV never below 10, heat status never 3 (severe) or higher, no entry in `exit_reasons.txt` for the drive, and `car_mode` true in the CSV (proves Android Auto was on).
+
+## Test 3: Bluetooth to the Pi (S2)
+
+On the Pi 3B+ (Raspberry Pi OS, Bluetooth on):
+
+```bash
+cd ~/e-sight/spikes/pi-ble-echo
+python3 -m venv venv && . venv/bin/activate && pip install bless
+python3 ble_echo.py            # leave running; Ctrl+C to stop
+python3 ble_echo.py dump       # afterwards: esight-logs-<host>-<UTC>.tar.gz
+```
+
+On the phone tick *Bluetooth link test* (leave *send real detections* off for the timing test) and *START*. The panel shows `BLE connected`, round trip and lost counts. Run 30 minutes, ideally in the car with Android Auto on; then do the log dumps on both sides.
+
+**Pass:** round trip p95 at most 60 ms (one way about half), lost under 1 %, no disconnects, or each reconnect within 3 s.
+
+## What was not verified
+
+Built and signed in CI; it has **not** run on a real phone yet. In particular unverified: that the QNN NPU delegate accepts this model on the S23+ (fallback to GPU/CPU is automatic), camera frame colours and orientation, the camera-to-result delay (the camera timestamp's clock is guessed), and the BLE path end to end (the Pi script was only tested for its message logic, not with BlueZ).
+
+## Build
+
+CI (`.github/workflows/phone-probe.yml`) exports the models with `tools/export_models.py` and builds `assembleRelease`. Locally: Android SDK 35, JDK 17, run the export script, then `./gradlew assembleRelease`. The models are not committed.

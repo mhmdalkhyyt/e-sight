@@ -1,0 +1,85 @@
+package se.esight.probe
+
+import android.graphics.Bitmap
+import android.net.Uri
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** Where frames come from. */
+enum class Source { CAMERA, VIDEO }
+
+/** Which processor runs the model. NPU falls back to GPU, then CPU, if it fails to load. */
+enum class Backend { NPU, GPU, CPU }
+
+/** Models shipped in assets/. */
+enum class ModelChoice(val asset: String, val label: String) {
+    N640("yolo11n_640_float32.tflite", "YOLO11n 640"),
+    N320("yolo11n_320_float32.tflite", "YOLO11n 320 (same size as the Pi)"),
+}
+
+/** Everything the user can choose on the main screen. */
+data class ProbeConfig(
+    val source: Source = Source.CAMERA,
+    val videoUri: Uri? = null,
+    val videoMaxSpeed: Boolean = false,
+    val model: ModelChoice = ModelChoice.N640,
+    val backend: Backend = Backend.NPU,
+    val bleEnabled: Boolean = false,
+    val bleSendDetections: Boolean = false,
+    val confThreshold: Float = 0.30f,
+)
+
+/** One detected person in model-input pixels (letterboxed square of side [ProbeFrame.size]). */
+data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val conf: Float)
+
+/** A preview frame for the screen: what the model saw plus the boxes it found. */
+class ProbeFrame(val bitmap: Bitmap, val size: Int, val boxes: List<Box>)
+
+/** Live numbers shown on screen and written to the log. */
+data class ProbeStats(
+    val running: Boolean = false,
+    val status: String = "Stopped",
+    val source: String = "-",
+    val backend: String = "-",
+    val model: String = "-",
+    val fps: Float = 0f,
+    val preMs: Float = 0f,
+    val inferMs: Float = 0f,
+    val postMs: Float = 0f,
+    val delayMs: Float = Float.NaN,
+    val delayLabel: String = "",
+    val persons: Int = 0,
+    val frames: Long = 0,
+    val stalls: Int = 0,
+    val thermalStatus: Int = 0,
+    val headroom: Float = Float.NaN,
+    val batteryTempC: Float = Float.NaN,
+    val batteryPct: Int = -1,
+    val charging: Boolean = false,
+    val screenOn: Boolean = true,
+    val carMode: Boolean = false,
+    val uptimeS: Long = 0,
+    val ble: BleStats = BleStats(),
+    val logFile: String = "",
+)
+
+data class BleStats(
+    val state: String = "off",
+    val sent: Long = 0,
+    val echoed: Long = 0,
+    val lost: Long = 0,
+    val busy: Long = 0,
+    val rttP50: Float = Float.NaN,
+    val rttP95: Float = Float.NaN,
+    val rttMax: Float = Float.NaN,
+    val disconnects: Int = 0,
+    val mtu: Int = 0,
+)
+
+/** Shared between the service (writer) and the activity (reader). */
+object ProbeState {
+    val stats = MutableStateFlow(ProbeStats())
+    val frame = MutableStateFlow<ProbeFrame?>(null)
+
+    /** True while the main screen is visible, so the service only draws previews when someone looks. */
+    @Volatile var previewWanted = false
+}
