@@ -8,10 +8,15 @@
   2. Copies new log dumps from the phone's Download\E-sight folder to .\logs here.
 
   Phone: unlocked, USB mode "File transfer" (pull down the notification shade to change it).
+  0. First fetches the newest build from the GitHub pre-release "phone-probe-latest" into this
+     folder as esight-probe-gh-<build time>.apk, using the PC's existing GitHub sign-in (GitHub CLI "gh",
+     or the Git credential manager). No token is stored. -NoDownload skips this.
+
   Optional: -PhoneName "S23" to pick one phone when several are connected.
 #>
-param([string]$PhoneName = "")
+param([string]$PhoneName = "", [string]$Repo = "mhmdalkhyyt/e-sight", [switch]$NoDownload)
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12  # Windows PowerShell 5.1 default is older
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Find-Child($folder, [string]$name) {
@@ -29,6 +34,55 @@ function Wait-PhoneFile($folder, [string]$name, [long]$size, [int]$seconds) {
         Start-Sleep -Seconds 1
     }
     return $false
+}
+
+# --- 0. newest build from GitHub ---------------------------------------------------------
+function Get-GitHubToken {
+    $gh = Get-Command gh -ErrorAction SilentlyContinue
+    if ($gh) {
+        $t = (& gh auth token 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $t) { return $t.Trim() }
+    }
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if ($git) {
+        # Ask Git's credential manager for the github.com login it already has (never prompts here).
+        $env:GCM_INTERACTIVE = "never"; $env:GIT_TERMINAL_PROMPT = "0"
+        $out = "protocol=https`nhost=github.com`n`n" | & git credential fill 2>$null
+        foreach ($line in $out) { if ($line -like "password=*") { return $line.Substring(9) } }
+    }
+    return $null
+}
+
+if (-not $NoDownload) {
+    try {
+        $token = Get-GitHubToken
+        if (-not $token) {
+            Write-Host "No GitHub sign-in found on this PC (gh or Git), skipping the download."
+        } else {
+            $h = @{ Authorization = "Bearer $token"; "X-GitHub-Api-Version" = "2022-11-28"; "User-Agent" = "esight-phone-sync" }
+            $rel = Invoke-RestMethod -Headers $h -Uri "https://api.github.com/repos/$Repo/releases/tags/phone-probe-latest"
+            $asset = $rel.assets | Where-Object { $_.name -like "*.apk" } | Select-Object -First 1
+            if ($asset) {
+                # One file name per build, so the phone's Download folder never holds two builds under one name.
+                $stamp = ([datetime]$asset.updated_at).ToUniversalTime().ToString("yyyyMMdd-HHmm")
+                $dst = Join-Path $here "esight-probe-gh-$stamp.apk"
+            }
+            if (-not $asset) {
+                Write-Host "The phone-probe-latest release has no APK yet."
+            } elseif ((Test-Path $dst) -and (Get-Item $dst).Length -eq $asset.size) {
+                Write-Host "GitHub build already downloaded (built $($asset.updated_at))."
+            } else {
+                Write-Host "Downloading the newest GitHub build (built $($asset.updated_at)) ..."
+                $h2 = $h.Clone(); $h2["Accept"] = "application/octet-stream"
+                $ProgressPreference = "SilentlyContinue"
+                Invoke-WebRequest -UseBasicParsing -Headers $h2 -Uri $asset.url -OutFile "$dst.part"
+                Move-Item -Force "$dst.part" $dst
+                Write-Host "Saved $dst"
+            }
+        }
+    } catch {
+        Write-Host "GitHub download failed ($($_.Exception.Message)); using the APKs already in this folder."
+    }
 }
 
 $apk = Get-ChildItem -Path $here -Filter "esight-probe*.apk" | Sort-Object LastWriteTime -Descending | Select-Object -First 1

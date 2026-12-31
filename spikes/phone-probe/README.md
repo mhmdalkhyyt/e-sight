@@ -26,7 +26,7 @@ It is not the product. It will be replaced by the real phone app (task group 6).
 
 Newer builds install over the old one (same test key), keeping settings and logs.
 
-**Easiest on Windows:** put the APK in a folder together with `tools/phone-sync.cmd`, `tools/phone-sync.ps1` and (optional) Android `platform-tools` (`adb.exe` + its two DLLs), plug in the phone and double-click `phone-sync.cmd`. With USB debugging on it installs the newest `esight-probe*.apk` directly (adb); otherwise it copies it to the phone's Download folder over MTP. Either way it copies new log dumps from the phone's Download/E-sight to `logs\` next to the script.
+**Easiest on Windows:** put the APK in a folder together with `tools/phone-sync.cmd`, `tools/phone-sync.ps1` and (optional) Android `platform-tools` (`adb.exe` + its two DLLs), plug in the phone and double-click `phone-sync.cmd`. With USB debugging on it installs the newest `esight-probe*.apk` directly (adb); otherwise it copies it to the phone's Download folder over MTP. Either way it copies new log dumps from the phone's Download/E-sight to `logs\` next to the script. Before that it downloads the newest CI build from the `phone-probe-latest` pre-release (as `esight-probe-gh-<build time>.apk`) using the PC's existing GitHub sign-in (`gh` or Git's credential manager); no token is stored.
 
 ## Test 1: at home with a video file (no car needed)
 
