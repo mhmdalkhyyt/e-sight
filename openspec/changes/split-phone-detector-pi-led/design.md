@@ -105,7 +105,7 @@ How the phone and Pi talk while Android Auto is running decides this. Wireless A
 | USB tethering (phone as USB network to Pi) | 1-5 ms | Only if Android Auto is wireless; Pi 3B+ USB can't charge the phone properly | Extra cable, which MK wants to avoid |
 | UDP on home Wi-Fi/LAN | 2-10 ms | n/a | Development: PC simulator or phone at the desk to a real Pi |
 
-**Decision:** BLE is the in-car transport, UDP is the development transport, and both carry the identical message so code above the transport doesn't care. Spike S2 (tasks.md) measures BLE latency and drop rate with Android Auto active before anything else is built on it. If BLE fails that test, fall back to Wi-Fi with wired Android Auto.
+**Decision:** BLE is the in-car transport, UDP is the development transport, and both carry the identical message so code above the transport doesn't care. Step 2 (tasks.md) measures BLE latency and drop rate with Android Auto active before anything else is built on it. If BLE fails that test, fall back to Wi-Fi with wired Android Auto.
 
 Message (details in `specs/detection-link/spec.md`): version, sequence number, time-to-live, then up to 8 targets of (track id, bearing in 0.1°, angular width, confidence, flags). That's 6 + 5×N bytes, at most 46 bytes, sent every processed frame (15-30 Hz) and at least 5 Hz when empty as a heartbeat.
 
@@ -115,7 +115,7 @@ The Pi never shows a target longer than the message's TTL (default 300 ms) after
 
 ### D6. Android: running beside Android Auto, and heat
 
-- **Background:** the app runs detection in a foreground service of type `camera`. Android only lets that service use the camera if it was started while the app was visible, so the user opens the app once per drive (or taps its notification); after that the phone can show Android Auto or turn the screen off. Whether Samsung's battery manager or Android Auto interrupt the camera is the biggest unknown and is spike S1.
+- **Background:** the app runs detection in a foreground service of type `camera`. Android only lets that service use the camera if it was started while the app was visible, so the user opens the app once per drive (or taps its notification); after that the phone can show Android Auto or turn the screen off. Whether Samsung's battery manager or Android Auto interrupt the camera is the biggest unknown and is step 1 in tasks.md.
 - **Heat:** S23+ in a sunny windscreen mount while charging and running Android Auto is the realistic worst case. Mitigations, in order: run the NPU in INT8 (lowest energy per frame); capture at 720p, not 4K; detect at 15 fps unless the car is moving fast; use the road-band model (half the work of full 640); a governor reads Android's thermal headroom and steps down 30 → 15 → 10 fps, then to the smaller model, and tells the Pi through a flag so the marker LED can show "degraded". Physical: mount out of direct sun, slower charging (15 W) if possible.
 - **Camera view:** the phone's main camera needs an unobstructed view of the road; the app shows a preview with the road-band guide for setup, and stores camera yaw and horizontal field of view for bearings.
 
@@ -147,13 +147,13 @@ Estimates, not measured. LED node only, no camera or model on the Pi:
 | Camera-to-LED delay | ~250-500 ms | 50-100 ms total: phone capture 30-50, detect 2-6, track <1, BLE 10-30, render <5 |
 | Recall on JAAD 0001-0009 | 28% (n320) | 64-70% (n640 band / full, measured on x86) |
 
-How they were obtained: Pi figures from `/analysis/pi3b-bottlenecks.md` and x86 ratios; phone inference from Qualcomm AI Hub; BLE from the connection-interval minimum. Spikes S1/S2 and task 7 replace these with measurements.
+How they were obtained: Pi figures from `/analysis/pi3b-bottlenecks.md` and x86 ratios; phone inference from Qualcomm AI Hub; BLE from the connection-interval minimum. Steps 1, 2 and 5 in tasks.md replace these with measurements.
 
 ## Risks / Trade-offs
 
-- [Android Auto or Samsung power management stops the camera with the screen off] → Spike S1 first; fallback is keeping the app's screen on in split view, or wired Android Auto.
-- [BLE delay or drops while Android Auto streams] → Spike S2 measures; fallback Wi-Fi/USB with wired Android Auto.
-- [Phone overheats in summer] → governor + road-band model + 15 fps; spike S1 includes a 60-minute run while charging.
+- [Android Auto or Samsung power management stops the camera with the screen off] → Step 1 first; fallback is keeping the app's screen on in split view, or wired Android Auto.
+- [BLE delay or drops while Android Auto streams] → Step 2 measures; fallback Wi-Fi/USB with wired Android Auto.
+- [Phone overheats in summer] → governor + road-band model + 15 fps; step 1 includes a 60-minute drive while charging.
 - [Phone mount view is poor or moves] → preview guide and yaw recalibration; recall is re-checked with recorded drives.
 - [Two devices means two things to start] → Pi starts with ignition via systemd and waits; phone app can auto-start its service when it connects to the Pi over BLE (needs the user to have opened it once since boot).
 - [Two codebases (Kotlin + Python)] → keep the contract small and tested with shared vectors; all smarts on one side (phone), Pi stays dumb.
@@ -161,12 +161,12 @@ How they were obtained: Pi figures from `/analysis/pi3b-bottlenecks.md` and x86 
 
 ## Migration Plan
 
-1. Spikes first (S1 phone app, S2 BLE link) with no change to the Pi software in use.
-2. Add the LED node beside `detection.py`; `run.sh` / `e-sight.service` choose the mode with a config key (`mode.role: standalone | led_node`). Default stays `standalone`.
-3. After an in-car test passes, switch the service default to `led_node`. Rollback is setting the key back.
-4. Decide later, with measurements, whether standalone mode is kept as a fallback or retired.
+Six steps, detailed in tasks.md: (1) test the phone, (2) test the link and freeze the message format, (3) build the Pi LED node, (4) build the real phone app, (5) integrate in the car, (6) clean up. Steps 3 and 4 can run in parallel once step 2 fixes the format.
+
+- Until step 6 the LED node lives beside `detection.py`; `mode.role` (`standalone` | `led_node`) picks one, default `standalone`. Rollback is setting the key back.
+- In step 6, after MK confirms the new setup in the car, the service default becomes `led_node` and the Pi's camera and detection code is removed. The PC simulator keeps its detector.
 
 ## Open Questions
 
 - Does MK use wireless or wired Android Auto with the CarTablet? Doesn't change the plan (BLE works with both) but decides the fallback.
-- Which Android runtime gives the best NPU path on the S23+: LiteRT with the Qualcomm delegate, or QNN directly? Answered by spike S1; the app's Detect service hides the choice.
+- Which Android runtime gives the best NPU path on the S23+: LiteRT with the Qualcomm delegate, or QNN directly? Answered by step 1; the app's Detect service hides the choice.

@@ -12,7 +12,7 @@ On a Pi 3B+ the whole pipeline (camera, YOLO, LEDs) is slow, and the 320 px mode
 - New versioned detection message between phone and Pi (the "detection link"), sent over Bluetooth Low Energy in the car and over UDP on a LAN for development. Every message carries the full current scene and a time-to-live; an empty message is the heartbeat.
 - The Pi runs a small LED node: receives messages, maps bearing to LED index with a per-car calibration, renders with the existing `LEDDisplay`, and turns the strip off (then shows an idle marker) when the link goes quiet.
 - The PC dev simulator gains a "send" mode (video in, detections out over UDP to a real Pi or a local virtual LED node), so the protocol can be tested end to end without a car or a phone.
-- The current all-on-Pi `detection.py` stays as a standalone mode until the phone path has passed an in-car test; nothing is removed in this change.
+- The current all-on-Pi `detection.py` keeps working as a standalone mode until the phone path has passed an in-car test. **BREAKING (last step only):** after MK confirms the new setup, the Pi's camera and detection code is removed; the PC simulator keeps its detector.
 
 ## Capabilities
 
