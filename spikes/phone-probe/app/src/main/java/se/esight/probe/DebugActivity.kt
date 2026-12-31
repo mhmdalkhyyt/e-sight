@@ -126,7 +126,8 @@ private object DebugText {
                 line(if (p.linkUp) Lvl.OK else Lvl.BAD, "Pi sees link", if (p.linkUp) "up" else "down (no valid message within timeout)")
                 line(if (p.rxRate >= 25) Lvl.OK else Lvl.WARN, "Pi receives", "${f(p.rxRate)} msg/s, last seq ${p.lastSeq} (phone at ${s.bleSeq})")
                 line(if (p.lost == 0 && p.invalid == 0) Lvl.OK else Lvl.WARN, "Pi counted", "lost ${p.lost}  stale ${p.stale}  invalid ${p.invalid}")
-                line(when { p.cpuTempC == null -> Lvl.NA; p.cpuTempC < 70 -> Lvl.OK; p.cpuTempC < 80 -> Lvl.WARN; else -> Lvl.BAD },
+                val cpuC = p.cpuTempC
+                line(when { cpuC == null -> Lvl.NA; cpuC < 70 -> Lvl.OK; cpuC < 80 -> Lvl.WARN; else -> Lvl.BAD },
                     "CPU temperature", p.cpuTempC?.let { "${f(it)} C" } ?: "unknown")
                 line(when { p.underVoltageNow || p.tempLimitNow -> Lvl.BAD; p.underVoltageSinceBoot || p.throttledNow -> Lvl.WARN; else -> Lvl.OK },
                     "power", "undervoltage ${if (p.underVoltageNow) "NOW" else "no"} (since boot ${if (p.underVoltageSinceBoot) "yes" else "no"}), " +
