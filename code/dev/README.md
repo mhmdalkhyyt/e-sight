@@ -27,7 +27,11 @@ cd e-sight\code
 .\dev\dev.ps1 C:\videos\drive.mp4
 ```
 
-The first run creates `code\.venv-dev` and installs `requirements-dev.txt`.
+If PowerShell says running scripts is disabled, use `.\dev\dev.cmd` with the
+same arguments. The first run creates `code\.venv-dev` and installs
+`requirements-dev.txt` (Python 3.11 to 3.13); it installs again if that file
+changes or an install failed. The NCNN model the Pi uses is in the repo, so no
+model download is needed for the default run.
 On Linux/macOS use `./dev/dev.sh` the same way. Or by hand:
 
 ```bash
