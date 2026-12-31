@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -40,11 +41,37 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var ui: MainUi
 
-    private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
-            update(config.copy(videoUri = uri, source = Source.VIDEO))
+    private val pickVideos = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            for (u in uris) try { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+            update(config.copy(videoUris = uris.sortedBy { ProbeState.displayName(this, it) }, source = Source.VIDEO))
         } else render()
+    }
+
+    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
+        if (tree == null) { render(); return@registerForActivityResult }
+        try { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+        val list = videosInFolder(tree)
+        if (list.isEmpty()) {
+            Toast.makeText(this, "No videos in that folder", Toast.LENGTH_LONG).show(); render()
+        } else {
+            Toast.makeText(this, "${list.size} videos loaded", Toast.LENGTH_SHORT).show()
+            update(config.copy(videoUris = list, source = Source.VIDEO))
+        }
+    }
+
+    /** Video files directly inside a picked folder, sorted by name. */
+    private fun videosInFolder(tree: Uri): List<Uri> {
+        val out = ArrayList<Pair<String, Uri>>()
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val mime = c.getString(1) ?: continue
+                if (mime.startsWith("video/")) out += c.getString(2) to DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+            }
+        }
+        return out.sortedBy { it.first.lowercase() }.map { it.second }
     }
 
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -94,10 +121,12 @@ class MainActivity : ComponentActivity() {
         ui = MainUi(this)
         ui.onStartStop = { if (ProbeState.stats.value.running) stopService() else start() }
         ui.onSource = { src ->
-            if (src == Source.VIDEO && config.videoUri == null) pickVideo.launch(arrayOf("video/*"))
+            if (src == Source.VIDEO && config.videoUris.isEmpty()) pickVideos.launch(arrayOf("video/*"))
             else update(config.copy(source = src))
         }
-        ui.onPickVideo = { pickVideo.launch(arrayOf("video/*")) }
+        ui.onPickVideo = { pickVideos.launch(arrayOf("video/*")) }
+        ui.onPickFolder = { pickFolder.launch(null) }
+        ui.onSkip = { ProbeState.videoSkip.set(it) }
         ui.onModel = { update(config.copy(model = it)) }
         ui.onBackend = { update(config.copy(backend = it)) }
         ui.onMaxSpeed = { update(config.copy(videoMaxSpeed = it)) }
@@ -134,8 +163,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendToService() {
-        if (config.source == Source.VIDEO && config.videoUri == null) {
-            pickVideo.launch(arrayOf("video/*")); return
+        if (config.source == Source.VIDEO && config.videoUris.isEmpty()) {
+            pickVideos.launch(arrayOf("video/*")); return
         }
         val i = ProbeService.configToIntent(Intent(this, ProbeService::class.java).setAction(ProbeService.ACTION_START), config)
         ContextCompat.startForegroundService(this, i)
@@ -165,7 +194,8 @@ class MainActivity : ComponentActivity() {
 
     private fun loadConfig() = ProbeConfig(
         source = runCatching { Source.valueOf(prefs.getString("source", "CAMERA")!!) }.getOrDefault(Source.CAMERA),
-        videoUri = prefs.getString("video", null)?.let { Uri.parse(it) },
+        videoUris = (prefs.getString("videos", null) ?: prefs.getString("video", null) ?: "")
+            .split("\n").filter { it.isNotBlank() }.map { Uri.parse(it) },
         videoMaxSpeed = prefs.getBoolean("maxSpeed", false),
         model = runCatching { ModelChoice.valueOf(prefs.getString("model", "N640")!!) }.getOrDefault(ModelChoice.N640),
         backend = runCatching { Backend.valueOf(prefs.getString("backend", "NPU")!!) }.getOrDefault(Backend.NPU),
@@ -176,7 +206,7 @@ class MainActivity : ComponentActivity() {
 
     private fun saveConfig(c: ProbeConfig) {
         prefs.edit()
-            .putString("source", c.source.name).putString("video", c.videoUri?.toString())
+            .putString("source", c.source.name).putString("videos", c.videoUris.joinToString("\n"))
             .putBoolean("maxSpeed", c.videoMaxSpeed).putString("model", c.model.name)
             .putString("backend", c.backend.name).putBoolean("ble", c.bleEnabled)
             .putBoolean("bleReal", c.bleSendDetections).putBoolean("showLeds", c.showLeds).apply()

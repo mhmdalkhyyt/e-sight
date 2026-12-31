@@ -10,7 +10,7 @@ It is not the product. It will be replaced by the real phone app (task group 6).
 ## What it does
 
 - Runs YOLO11n (640 or 320 px) on the **NPU** (Qualcomm QNN), the **GPU** or the **CPU**. If the NPU fails to load it falls back to GPU, then CPU, and says so.
-- Input from the **back camera** or a **video file** on the phone (button: *Source*). Video plays in real time like a camera; *max speed* processes every frame as fast as possible to heat the phone up.
+- Input from the **back camera** or **video files** on the phone (Settings > Source): pick several files or a whole folder; they play in order and loop, with previous/next buttons on the main screen. Each clip start is logged (`CLIP 3/12 name`) and the CSV has a `clip` column. Video plays in real time like a camera; *max speed* processes every frame as fast as possible to heat the phone up.
 - Shows what the model sees with green person boxes, plus FPS, time per stage, delay, phone heat status, battery temperature, screen and Android Auto state.
 - Keeps running in a foreground service when the screen is off or Android Auto is in front (notification with a *Stop* button).
 - Optional **Bluetooth link test**: sends detection-link v1 messages (dummy 8 targets, or the real detections) 30 times a second to the Pi; the Pi echoes each header back and the app measures round trip, lost messages and disconnects. Wire format and UUIDs: `docs/detection-link.md` (PR #13).

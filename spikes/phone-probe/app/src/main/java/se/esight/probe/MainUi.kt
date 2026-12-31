@@ -29,6 +29,8 @@ class MainUi(private val ctx: Context) {
     var onStartStop: () -> Unit = {}
     var onSource: (Source) -> Unit = {}
     var onPickVideo: () -> Unit = {}
+    var onPickFolder: () -> Unit = {}
+    var onSkip: (Int) -> Unit = {}
     var onModel: (ModelChoice) -> Unit = {}
     var onBackend: (Backend) -> Unit = {}
     var onMaxSpeed: (Boolean) -> Unit = {}
@@ -59,6 +61,9 @@ class MainUi(private val ctx: Context) {
 
     private lateinit var sourceSeg: Segmented
     private lateinit var videoBtn: TextView
+    private lateinit var playlistText: TextView
+    private val clipChip = LinearLayout(ctx)
+    private val clipText = Ui.text(ctx, "", 15f, Ui.TEXT, bold = true)
     private lateinit var modelSeg: Segmented
     private lateinit var backendSeg: Segmented
     private lateinit var maxSpeedRow: SwitchRow
@@ -130,6 +135,24 @@ class MainUi(private val ctx: Context) {
             rightMargin = dp(20); bottomMargin = dp(20)
         })
         styleStart(false)
+
+        // Playlist control, only in video mode: previous / clip name / next.
+        clipChip.apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = glass(); setPadding(dp(4), dp(4), dp(4), dp(4)); visibility = View.GONE
+        }
+        fun skipBtn(label: String, delta: Int) = Ui.text(ctx, label, 22f, Ui.TEXT, bold = true).apply {
+            gravity = Gravity.CENTER; isClickable = true
+            background = Ui.ripple(Ui.rounded(Ui.SURFACE_HI, Ui.dp(ctx, 28f)))
+            contentDescription = if (delta > 0) "Next clip" else "Previous clip"
+            setOnClickListener { onSkip(delta) }
+        }
+        clipChip.addView(skipBtn("‹", -1), LinearLayout.LayoutParams(dp(64), dp(64)))
+        clipChip.addView(clipText, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(14); rightMargin = dp(14) })
+        clipChip.addView(skipBtn("›", 1), LinearLayout.LayoutParams(dp(64), dp(64)))
+        root.addView(clipChip, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(20)
+        })
     }
 
     private fun styleStart(running: Boolean) {
@@ -175,8 +198,13 @@ class MainUi(private val ctx: Context) {
         section(body, "Source")
         sourceSeg = Segmented(ctx, listOf("Camera", "Video file")) { onSource(if (it == 0) Source.CAMERA else Source.VIDEO) }
         add(body, sourceSeg, 0)
-        videoBtn = Ui.pillButton(ctx, "Choose video…") { onPickVideo() }
-        add(body, videoBtn, 12)
+        val pickRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        videoBtn = Ui.pillButton(ctx, "Choose videos…") { onPickVideo() }
+        pickRow.addView(videoBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        pickRow.addView(Ui.pillButton(ctx, "Choose folder…") { onPickFolder() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
+        add(body, pickRow, 12)
+        playlistText = Ui.text(ctx, "", 13f, Ui.MUTED)
+        add(body, playlistText, 10)
         maxSpeedRow = SwitchRow(ctx, "Max speed", "Video only: every frame, to heat-test the phone") { onMaxSpeed(it) }
         add(body, maxSpeedRow)
 
@@ -234,7 +262,11 @@ class MainUi(private val ctx: Context) {
 
     fun bindConfig(c: ProbeConfig) {
         sourceSeg.selected = if (c.source == Source.CAMERA) 0 else 1
-        videoBtn.text = "Choose video…  " + (c.videoUri?.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.take(28) ?: "(none)")
+        playlistText.text = when (c.videoUris.size) {
+            0 -> "No videos chosen. Pick one or more files, or a whole folder (played in order, looped)."
+            1 -> "1 video: ${ProbeState.displayName(ctx, c.videoUris[0])}"
+            else -> "${c.videoUris.size} videos, played in order and looped: ${ProbeState.displayName(ctx, c.videoUris[0])} …"
+        }
         modelSeg.selected = c.model.ordinal
         backendSeg.selected = c.backend.ordinal
         maxSpeedRow.checked = c.videoMaxSpeed
@@ -269,6 +301,8 @@ class MainUi(private val ctx: Context) {
         heatText.text = when { s.thermalStatus <= 1 -> "Heat OK"; s.thermalStatus == 2 -> "Warm"; else -> "Hot!" }
         heatText.setTextColor(heatColor)
         details.text = detailsText(s)
+        clipChip.visibility = if (s.running && s.clip.isNotEmpty()) View.VISIBLE else View.GONE
+        clipText.text = s.clip.let { if (it.length > 34) it.take(33) + "…" else it }
         // Real LEDs from the Pi status, only when fresh.
         overlay.piLit = if (s.pi != null && s.piAgeMs in 0..2500) s.pi.lit else null
         overlay.piLedCount = s.pi?.ledCount ?: 60
