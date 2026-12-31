@@ -6,7 +6,7 @@ Author: Tony DiCola (original), enhanced for modularity and performance.
 This module allows lighting specific LEDs on a strip with neighbors dimly lit,
 using command-line arguments for LED selection and wait time configuration.
 
-This is kept for backwards compatibility. For the main system, use detection.py
+Use it to check the strip's wiring. The main program is esight.py (the LED node).
 """
 
 import sys
@@ -102,7 +102,7 @@ if __name__ == "__main__":
     if not HARDWARE_AVAILABLE:
         print("❌ Cannot run on this system - rpi_ws281x library not available")
         print("This script requires a Raspberry Pi with GPIO access")
-        print("For testing without hardware, use: python detection.py --test")
+        print("For testing without hardware, use: python led_node.py --test")
         sys.exit(1)
     
     # Attach signal handler for Ctrl-C

@@ -11,11 +11,13 @@ It is not the product. It will be replaced by the real phone app (task group 6).
 
 - Runs YOLO11n (640 or 320 px) on the **NPU** (Qualcomm QNN), the **GPU** or the **CPU**. If the NPU fails to load it falls back to GPU, then CPU, and says so.
 - Input from the **back camera** or **video files** on the phone (Settings > Source): pick several files or a whole folder; they play in order and loop, with previous/next buttons on the main screen. Each clip start is logged (`CLIP 3/12 name`) and the CSV has a `clip` column. Video plays in real time like a camera; *max speed* processes every frame as fast as possible to heat the phone up.
-- Shows what the model sees with green person boxes, plus FPS, time per stage, delay, phone heat status, battery temperature, screen and Android Auto state.
+- Shows what the model sees with amber person boxes, plus FPS, time per stage, delay, phone heat status, battery temperature, screen and Android Auto state.
 - Keeps running in a foreground service when the screen is off or Android Auto is in front (notification with a *Stop* button).
 - Optional **Bluetooth link test**: sends detection-link v1 messages (dummy 8 targets, or the real detections) 30 times a second to the Pi; the Pi echoes each header back and the app measures round trip, lost messages and disconnects. Wire format and UUIDs: `docs/detection-link.md` (PR #13).
 - Running logs stay private to the app (`Android/data/se.esight.probe/files/logs/`, capped at 50 MB, oldest deleted first): a CSV row every 10 s and an events file. Times are UTC (`2026-12-31T21:58:03.412Z`), like the Pi's logs; BLE lines carry `link seq=` so both logs can be matched even if the Pi's clock is wrong.
 - **Debug screen** (button on the main screen): the whole system on one page, each line marked OK / WARN / BAD. PHONE: detection FPS, ms per stage, delay, stalls, heat, battery, screen and Android Auto. LINK: Bluetooth state, send rate, lost messages, round trip, disconnects. PI: what the Pi reports once a second on the status characteristic `6e5e0003` (link seen, receive rate, lost/invalid counts, CPU temperature, undervoltage and throttling, LED strip error, which LEDs are lit). It makes sense with no Pi too: those sections just say "off" or "not connected".
+- **Per-frame trace** (`trace_*.jsonl`, format in [TRACE.md](TRACE.md)): every frame with its clip, frame number and video position, every candidate box down to 10 % with its score (so you can see why someone was not shown), the LED estimate, timings, and once a second speed, heat, Wi-Fi/Bluetooth/Android Auto state and link numbers. Written off the detection thread.
+- **"Something's wrong here"** (flag button above start/stop while running): saves a report folder to `Download/E-sight/reports/` with the exact frame the model got, a screenshot of the app, `report.json` (what was detected and why, settings, version, speed, heat, link) and the 3 seconds before. `phone-sync.cmd` copies the folders to `reports\` on the PC.
 - **Crash-safe:** a Kotlin crash is written to `crash_*.txt` before the app dies; on the next start Android's record of why the app ended (native crash in the model runtime, ANR, killed for memory or battery) goes to `exit_reasons.txt`, with the native tombstone when Android keeps one. **Save log dump** zips everything (plus the app's logcat) as `esight-logs-phone-<UTC>.zip` into the shared **Download/E-sight/** folder (My Files, or over USB on a PC); **Share log dump** does the same and opens the share sheet. After a crash or a kill by the system, a dump is saved there automatically on the next start.
 
 ## Install
@@ -44,8 +46,8 @@ Newer builds install over the old one (same test key), keeping settings and logs
 Start everything **while parked**. Do not look at or touch the app while driving.
 
 1. Phone in its mount, back camera seeing the road, charger in. *Source*: CAMERA, 640, NPU. *START*. Check boxes appear on people or a hand in front of the lens.
-2. Start Android Auto as usual (wired or wireless both fine). Let the screen turn off or show Android Auto.
-3. Drive about an hour. Afterwards, parked, open the app: the panel shows *stalls* and the uptime. *Save log dump*.
+2. Start **wireless** Android Auto through the CarTablet as usual (this is how MK drives, so test it that way: Wi-Fi is busy with the projection, Bluetooth is shared with the car audio, and the phone runs warmer). Check the events file later shows a `Radios:` line with `car_mode=true` and a Wi-Fi network without internet. Let the screen turn off or show Android Auto. Charge by USB; the port is free.
+3. Drive about an hour. Afterwards, parked, open the app: the panel shows *stalls* and the uptime. *Save log dump*. If something looked wrong before the drive, press the flag while parked; never during the drive.
 
 **Pass:** 0 stalls (no `STALL` lines in the events file), FPS in the CSV never below 10, heat status never 3 (severe) or higher, no entry in `exit_reasons.txt` for the drive, and `car_mode` true in the CSV (proves Android Auto was on).
 
@@ -60,7 +62,7 @@ python3 ble_echo.py            # leave running; Ctrl+C to stop
 python3 ble_echo.py dump       # afterwards: esight-logs-<host>-<UTC>.tar.gz
 ```
 
-On the phone tick *Bluetooth link test* (leave *send real detections* off for the timing test) and *START*. The panel shows `BLE connected`, round trip and lost counts; the debug screen also shows the Pi's CPU temperature and undervoltage. Run 30 minutes, ideally in the car with Android Auto on; then do the log dumps on both sides.
+On the phone tick *Bluetooth link test* (leave *send real detections* off for the timing test) and *START*. The panel shows `BLE connected`, round trip and lost counts; the debug screen also shows the Pi's CPU temperature and undervoltage. Run 30 minutes, ideally in the car with wireless Android Auto on (it shares the phone's Bluetooth and Wi-Fi radio, which is the case that matters); then do the log dumps on both sides.
 
 **Pass:** round trip p95 at most 60 ms (one way about half), lost under 1 %, no disconnects, or each reconnect within 3 s.
 

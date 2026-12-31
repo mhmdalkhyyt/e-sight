@@ -165,8 +165,9 @@ Six steps, detailed in tasks.md: (1) test the phone, (2) test the link and freez
 
 - Until step 6 the LED node lives beside `detection.py`; `mode.role` (`standalone` | `led_node`) picks one, default `standalone`. Rollback is setting the key back.
 - In step 6, after MK confirms the new setup in the car, the service default becomes `led_node` and the Pi's camera and detection code is removed. The PC simulator keeps its detector.
+- Update 2026-12-31: MK moved away from the all-on-Pi idea before the in-car test and asked to remove it now. `mode.role` and the standalone mode are gone; rollback is checking out commit `23a919c`. The phone app is the simulator from now on; the PC keeps only a windowless test runner over the shared Kotlin decision code, and the Python simulator's detection parts go after that (task 6.4).
 
 ## Open Questions
 
-- Does MK use wireless or wired Android Auto with the CarTablet? Doesn't change the plan (BLE works with both) but decides the fallback.
+- ~~Does MK use wireless or wired Android Auto with the CarTablet?~~ Answered 2026-12-31: **wireless**, through the CarTablet. The phone's Wi-Fi is taken by the projection and Bluetooth is shared with the car audio, so BLE stays the in-car transport; the Wi-Fi fallback is unlikely to work, USB tethering is the remaining fallback. The car tests (steps 1 and 2) run with wireless Android Auto active, and the phone test app logs Wi-Fi, Bluetooth audio and car-mode state.
 - Which Android runtime gives the best NPU path on the S23+: LiteRT with the Qualcomm delegate, or QNN directly? Answered by step 1; the app's Detect service hides the choice.

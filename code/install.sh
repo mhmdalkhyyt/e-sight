@@ -1,6 +1,6 @@
 #!/bin/bash
 # E-sight Installation Script
-# For Raspberry Pi 5
+# Sets up the Pi as the LED node (Pi 3B+; the phone does the detection)
 
 set -e  # Exit on error
 
@@ -68,8 +68,6 @@ echo ""
 # Install Python dependencies
 echo "📦 Installing Python dependencies..."
 pip install -r requirements.txt
-# --no-deps: ncnn would otherwise pull in the GUI build of opencv-python
-pip install --no-deps "ncnn>=1.0.20240410"
 echo "✅ Python dependencies installed"
 echo ""
 
@@ -79,35 +77,22 @@ echo ""
 if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo "📦 Installing hardware packages..."
     sudo pip install rpi-ws281x
-    
-    # Check if user wants Pi Camera support
-    read -p "📷 Install Raspberry Pi Camera support? (y/n) " -n 1 -r
+
+    # Bluetooth link to the phone (link.transport "ble")
+    read -p "📶 Install Bluetooth link support (BlueZ + bless)? (y/n) " -n 1 -r
     echo ""
     if [[ $REPLY =~ ^[Yy]$ ]]; then
-        sudo apt-get install -y python3-picamera2
+        sudo apt-get install -y bluez
+        pip install "bless>=0.2.6"
     fi
     
     echo "✅ Hardware packages installed"
     echo ""
 fi
 
-# Check if YOLO model exists
-echo "🔍 Checking for YOLO model..."
-if [ ! -d "yolo11n_320_ncnn_model" ]; then
-    echo "⚠️  YOLO model not found!"
-    echo "The model folder 'yolo11n_320_ncnn_model' is required."
-    echo "It ships with the repository. To recreate it, run on a PC:"
-    echo "  pip install -r requirements-ultralytics.txt"
-    echo "  yolo export model=yolo11n.pt format=ncnn imgsz=320"
-    echo "then copy yolo11n_ncnn_model/ here as yolo11n_320_ncnn_model/"
-else
-    echo "✅ YOLO model found"
-fi
-echo ""
-
 # Make scripts executable
 echo "🔧 Making scripts executable..."
-chmod +x test.sh run.sh install.sh
+chmod +x run.sh install.sh
 echo "✅ Scripts are now executable"
 echo ""
 
@@ -136,8 +121,8 @@ echo "=================================="
 echo ""
 echo "Next steps:"
 echo ""
-echo "1. Test the system (no hardware required):"
-echo "   ./test.sh"
+echo "1. Test the LED node without hardware (simulated strip):"
+echo "   python3 led_node.py --test --debug"
 echo ""
 echo "2. Run with real hardware (requires sudo for GPIO):"
 echo "   sudo ./run.sh"

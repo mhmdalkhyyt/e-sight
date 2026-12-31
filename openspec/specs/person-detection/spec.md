@@ -1,7 +1,7 @@
 # person-detection Specification
 
 ## Purpose
-Find pedestrians in each camera frame and turn every accepted detection into a horizontal position for the LED HUD. Describes `code/detection.py`, `code/detector.py` and `code/camera.py` on master.
+Find pedestrians in each camera frame and turn every accepted detection into a horizontal position for the LED HUD. Describes `code/detection.py`, `code/detector.py` and `code/camera.py` on master. **Being replaced:** the open change `split-phone-detector-pi-led` removes the all-on-Pi parts of this spec (step 6 code removal done 2026-12-31); read its delta spec for the current behaviour until the change is archived.
 
 ## Requirements
 

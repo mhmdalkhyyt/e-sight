@@ -68,7 +68,7 @@ object Ui {
 
 /** Small vector-style icons drawn in code (no image assets). */
 class IconView(ctx: Context, var icon: Kind, var color: Int = Ui.TEXT) : View(ctx) {
-    enum class Kind { PLAY, STOP, GEAR, CLOSE, PERSON }
+    enum class Kind { PLAY, STOP, GEAR, CLOSE, PERSON, FLAG }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -108,6 +108,14 @@ class IconView(ctx: Context, var icon: Kind, var color: Int = Ui.TEXT) : View(ct
                 path.close()
                 path.addCircle(cx, cy, s * 0.12f, Path.Direction.CCW)
                 path.fillType = Path.FillType.EVEN_ODD
+                c.drawPath(path, fill)
+            }
+            Kind.FLAG -> {
+                stroke.strokeWidth = s * 0.07f
+                val x = cx - s * 0.2f
+                c.drawLine(x, cy - s * 0.32f, x, cy + s * 0.34f, stroke)
+                path.reset()
+                path.moveTo(x, cy - s * 0.3f); path.lineTo(cx + s * 0.28f, cy - s * 0.16f); path.lineTo(x, cy - s * 0.0f); path.close()
                 c.drawPath(path, fill)
             }
             Kind.PERSON -> {

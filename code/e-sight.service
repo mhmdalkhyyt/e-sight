@@ -1,5 +1,5 @@
 [Unit]
-Description=E-sight pedestrian HUD (mode.role in config.yaml: standalone or led_node)
+Description=E-sight LED node (lights the HUD strip from the phone's detections)
 After=network.target bluetooth.target
 
 [Service]

@@ -20,12 +20,12 @@ import time
 from collections import deque
 from pathlib import Path
 
-# The Pi modules live one folder up, in code/
+# The Pi modules (LED display, link) live one folder up, in code/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cv2  # noqa: E402
 
-from detection import map_detections_to_leds, rejection_reason  # noqa: E402
+from detection_rules import map_detections_to_leds, rejection_reason  # noqa: E402
 from detector import create_detector  # noqa: E402
 from led_display import LEDDisplay  # noqa: E402
 from link.protocol import (ST_IDLE, ST_LED_ERROR, ST_LINK_UP, ST_SIMULATED, ST_THROTTLED,  # noqa: E402

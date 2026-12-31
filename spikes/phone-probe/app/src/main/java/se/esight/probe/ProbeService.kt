@@ -38,6 +38,11 @@ class ProbeService : LifecycleService() {
         const val ACTION_STOP = "se.esight.probe.STOP"
         private const val CHANNEL = "probe"
         private const val NOTIF_ID = 1
+        /** Candidates down to this score go into the trace, so "why wasn't this person shown" can be answered. */
+        const val TRACE_FLOOR = 0.10f
+        private const val TRACE_MAX_DET = 100
+        /** A press is served by the next frame; if none comes (stall) the tick serves it from the last preview. */
+        private const val MARK_TIMEOUT_NS = 1_500_000_000L
 
         fun configToIntent(i: Intent, c: ProbeConfig): Intent = i.apply {
             putExtra("source", c.source.name)
@@ -65,6 +70,14 @@ class ProbeService : LifecycleService() {
     private var bleTimer: ScheduledExecutorService? = null
 
     private lateinit var log: ProbeLog
+    private lateinit var trace: TraceLog
+    @Volatile private var runLine = "{}"
+    @Volatile private var clipOf = 0
+    @Volatile private var clipName = ""
+    private val sb = StringBuilder(1024)
+    @Volatile private var lastTrace: String = "{}"
+    @Volatile private var lastFi = 0L; @Volatile private var lastClip = -1; @Volatile private var lastPtsUs = -1L
+    @Volatile private var lastCandidates: List<Box> = emptyList()
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var power: PowerManager
 
@@ -144,7 +157,9 @@ class ProbeService : LifecycleService() {
     private fun firstStart() {
         startedNs = SystemClock.elapsedRealtimeNanos()
         log = ProbeLog(this)
-        log.event("Probe started. Device ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}")
+        trace = TraceLog(this, log.stamp)
+        val pkg = packageManager.getPackageInfo(packageName, 0)
+        log.event("Probe started. App ${pkg.versionName} (${pkg.longVersionCode}), device ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, trace ${trace.file.name}")
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "esight:probe").also { it.acquire() }
         power.addThermalStatusListener(thermalListener)
         main.post(tick)
@@ -155,7 +170,7 @@ class ProbeService : LifecycleService() {
         val old = config
         val first = detector == null
         config = c
-        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} model ${c.model} backend ${c.backend} ble ${c.bleEnabled} bleReal ${c.bleSendDetections}")
+        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} model ${c.model} backend ${c.backend} conf ${c.confThreshold} ble ${c.bleEnabled} bleReal ${c.bleSendDetections} showLeds ${c.showLeds}")
 
         val needDetector = first || old.model != c.model || old.backend != c.backend
         val needSource = needDetector || old.source != c.source || old.videoUris != c.videoUris || old.videoMaxSpeed != c.videoMaxSpeed
@@ -183,13 +198,15 @@ class ProbeService : LifecycleService() {
         if (needSource) {
             val newSource: FrameSource? = when (c.source) {
                 Source.CAMERA -> CameraSource(this, this, ::onFrame) { log.event(it) }
-                Source.VIDEO -> c.videoUris.takeIf { it.isNotEmpty() }?.let { VideoSource(this, it, c.videoMaxSpeed, ::onFrame) { m -> log.event(m) } }
+                Source.VIDEO -> c.videoUris.takeIf { it.isNotEmpty() }?.let { VideoSource(this, it, c.videoMaxSpeed, ::onFrame, { m -> log.event(m) }, ::onClip) }
             }
             if (newSource == null) {
                 status = "Choose videos first"
                 log.event(status)
             } else {
                 synchronized(pipeLock) { source = newSource }
+                writeRunLine(c)
+                Reports.clearBefore()
                 if (c.source == Source.CAMERA) main.post { newSource.start() } else newSource.start()
                 status = "Running"
                 inStall = false
@@ -207,29 +224,75 @@ class ProbeService : LifecycleService() {
         latch.await(1, TimeUnit.SECONDS)
     }
 
+    /** The "run" trace line: everything needed to know what ran (format in TRACE.md). */
+    private fun writeRunLine(c: ProbeConfig) {
+        val d = detector ?: return
+        val pkg = packageManager.getPackageInfo(packageName, 0)
+        val line = buildString {
+            append("{\"t\":\"run\",\"v\":").append(TraceLog.VERSION).append(",\"src\":\"phone\"")
+            append(",\"ms\":").append(trace.ms())
+            append(",\"utc\":").append(TraceLog.q(ProbeLog.utcFormat().format(java.util.Date())))
+            append(",\"app\":").append(TraceLog.q(pkg.versionName ?: "?")).append(",\"vc\":").append(pkg.longVersionCode)
+            append(",\"device\":").append(TraceLog.q(android.os.Build.MODEL)).append(",\"android\":").append(TraceLog.q(android.os.Build.VERSION.RELEASE))
+            append(",\"model\":\"").append(d.model.name).append("\",\"model_file\":").append(TraceLog.q(d.model.asset))
+            append(",\"imgsz\":").append(d.size).append(",\"backend\":\"").append(d.backend.name).append("\",\"backend_wanted\":\"").append(c.backend.name).append('"')
+            append(",\"conf\":").append(c.confThreshold).append(",\"iou\":0.45,\"floor\":").append(TRACE_FLOOR)
+            append(",\"source\":\"").append(c.source.name.lowercase()).append("\",\"videos\":").append(c.videoUris.size)
+            append(",\"max_speed\":").append(c.videoMaxSpeed)
+            append(",\"ble\":").append(c.bleEnabled).append(",\"ble_real\":").append(c.bleSendDetections)
+            append(",\"hfov\":").append(se.esight.core.Settings.DEFAULT.hfovDeg).append(",\"leds\":").append(ledCount())
+            append(",\"show_leds\":").append(c.showLeds).append('}')
+        }
+        runLine = line
+        trace.run(line)
+    }
+
+    private fun ledCount(): Int = ble?.piStatus?.ledCount?.takeIf { it > 0 } ?: 60
+
+    private fun onClip(index: Int, of: Int, name: String, w: Int, h: Int) {
+        clipOf = of; clipName = name
+        Reports.clearBefore()
+        trace.add("{\"t\":\"clip\",\"ms\":${trace.ms()},\"clip\":$index,\"of\":$of,\"name\":${TraceLog.q(name)},\"w\":$w,\"h\":$h}")
+    }
+
     private fun onFrame(f: FrameIn) {
         synchronized(pipeLock) {
             val d = detector ?: return
             val now0 = SystemClock.elapsedRealtimeNanos()
-            val wantPreview = ProbeState.previewWanted && now0 - lastPreviewNs > 100_000_000L
+            val mark = Reports.pending.get()
+            val wantPreview = mark != null || (ProbeState.previewWanted && now0 - lastPreviewNs > 100_000_000L)
             val bmp = if (wantPreview) Bitmap.createBitmap(d.size, d.size, Bitmap.Config.ARGB_8888) else null
             val t0 = SystemClock.elapsedRealtimeNanos()
             d.preprocess(f.image, f.crop, f.rotation, bmp)
             val t1 = SystemClock.elapsedRealtimeNanos()
             d.infer()
             val t2 = SystemClock.elapsedRealtimeNanos()
-            val b = brain.takeIf { it.settings.modelSize == d.size && it.settings.conf == config.confThreshold }
+            // One decode down to the trace floor; the shown set is the same as postprocess(conf)
+            // because NMS only lets a higher score suppress a lower one.
+            val candidates = d.postprocess(TRACE_FLOOR, maxDet = TRACE_MAX_DET)
+            val thr = config.confThreshold
+            // Shared core decides who is shown (and their bearings for BLE). TODO next: write
+            // decision.detections fates and "tg" into the trace via Trace.decisionFields.
+            val b = brain.takeIf { it.settings.modelSize == d.size && it.settings.conf == thr }
                 ?: se.esight.core.Brain(se.esight.core.Settings.DEFAULT.overriding(mapOf(
-                    "model.size" to d.size.toString(), "detect.conf" to config.confThreshold.toString()))).also { brain = it }
-            val decision = b.decide(d.rawOutput(), d.numAnchors, d.content, f.captureNs / 1_000_000)
+                    "model.size" to d.size.toString(), "detect.conf" to thr.toString()))).also { brain = it }
+            val decision = b.decide(candidates, d.content, f.captureNs / 1_000_000)
             val boxes = decision.boxes
             lastDecision = decision
             val t3 = SystemClock.elapsedRealtimeNanos()
             lastBoxes = boxes
+            lastCandidates = candidates
             lastFrameNs = t3
+            val line = traceLine(f, d, candidates, thr, t3, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, (t3 - t2) / 1e6f, (t3 - f.captureNs) / 1e6f)
+            trace.add(line)
+            lastTrace = line; lastFi = f.frameNo; lastClip = f.clip; lastPtsUs = f.ptsUs
             if (bmp != null) {
                 lastPreviewNs = t3
                 ProbeState.frame.value = ProbeFrame(bmp, d.size, boxes, d.contentX0, d.contentY0, d.contentW, d.contentH)
+                Reports.offerBefore(bmp, d.contentX0, d.contentY0, d.contentW, d.contentH, f.frameNo, f.clip, f.ptsUs, trace.ms(t3), line)
+            }
+            if (mark != null && Reports.pending.compareAndSet(mark, null)) {
+                serveMark(mark, bmp, d.contentX0, d.contentY0, d.contentW, d.contentH, true, f.frameNo, f.clip, f.ptsUs, line, candidates, d.size)
             }
             synchronized(statLock) {
                 nFrames++; totalFrames++
@@ -237,6 +300,55 @@ class ProbeService : LifecycleService() {
                 sumDelay += (t3 - f.captureNs) / 1e6
                 personsNow = boxes.size
                 if (boxes.size > personsMaxLog) personsMaxLog = boxes.size
+            }
+        }
+    }
+
+    /** One "f" trace line (format in TRACE.md). Boxes are 0..1 of the picture without letterbox bars. */
+    private fun traceLine(f: FrameIn, d: YoloDetector, cands: List<Box>, thr: Float, tNs: Long, pre: Float, inf: Float, post: Float, lag: Float): String {
+        val b = sb; b.setLength(0)
+        val cx0 = d.contentX0; val cy0 = d.contentY0; val cw = d.contentW; val ch = d.contentH
+        with(TraceLog) {
+            b.append("{\"t\":\"f\",\"ms\":").append(trace.ms(tNs))
+            b.append(",\"clip\":").append(f.clip).append(",\"fi\":").append(f.frameNo)
+            b.append(",\"pts\":").append(if (f.ptsUs >= 0) f.ptsUs / 1000 else -1)
+            b.append(",\"lag\":").num(lag, 1).append(",\"pre\":").num(pre, 1).append(",\"inf\":").num(inf, 1).append(",\"post\":").num(post, 1)
+            b.append(",\"det\":[")
+            for ((i, x) in cands.withIndex()) {
+                if (i > 0) b.append(',')
+                b.append('[').num((x.x1 - cx0) / cw, 3).append(',').num((x.y1 - cy0) / ch, 3).append(',')
+                    .num((x.x2 - cx0) / cw, 3).append(',').num((x.y2 - cy0) / ch, 3).append(',').num(x.conf, 3).append(']')
+            }
+            b.append("],\"led\":[")
+            val n = ledCount(); var first = true
+            for (x in cands) if (x.conf >= thr) {
+                if (!first) b.append(','); first = false
+                b.append(MainUiLed.estimate(((x.x1 + x.x2) / 2f - cx0) / cw, n))
+            }
+            b.append("],\"seq\":").append(ble?.currentSeq ?: -1).append('}')
+        }
+        return b.toString()
+    }
+
+    private fun serveMark(
+        req: Reports.Request, bmp: Bitmap?, cx: Float, cy: Float, cw: Float, ch: Float, live: Boolean,
+        fi: Long, clip: Int, ptsUs: Long, line: String, cands: List<Box>, size: Int,
+    ) {
+        val m = Reports.Mark(
+            req, bmp, cx, cy, cw, ch, live, fi, clip, clipOf, clipName, ptsUs,
+            trace.ms(), trace.file.name, line, runLine, cands, size, config, ProbeState.stats.value, ledCount(),
+            ble?.currentSeq ?: -1, log.events, (SystemClock.elapsedRealtimeNanos() - req.elapsedNs) / 1_000_000L,
+        )
+        val folder = Reports.folderName(m)
+        trace.add("{\"t\":\"mark\",\"ms\":${trace.ms()},\"clip\":$clip,\"fi\":$fi,\"pts\":${if (ptsUs >= 0) ptsUs / 1000 else -1},\"live\":$live,\"utc_ms\":${req.wallMs},\"report\":${TraceLog.q(folder)}}")
+        log.event("MARK (Something's wrong here): frame $fi${if (clip >= 0) " clip ${clip + 1}/$clipOf $clipName at ${ptsUs / 1000} ms" else " camera"}, ${cands.count { it.conf >= config.confThreshold }} shown of ${cands.size} candidates, report $folder")
+        Reports.write(this, m) { path, err ->
+            if (err != null) {
+                log.event("Report failed: ${err.javaClass.simpleName}: ${err.message}")
+                ProbeState.notice.value = "Could not save the report: ${err.message}"
+            } else {
+                log.event("Report saved to $path")
+                ProbeState.notice.value = "Marked. Report saved to $path"
             }
         }
     }
@@ -291,6 +403,49 @@ class ProbeService : LifecycleService() {
         }
     }
 
+    private var lastRadios = ""
+    @Volatile private var radiosNow = ""
+
+    /**
+     * Wi-Fi, Bluetooth and car-mode state, as far as Android lets an app see it. Wireless Android
+     * Auto (MK's CarTablet) shows up as a Wi-Fi network without internet plus Bluetooth audio and car mode.
+     */
+    private fun radioState(): String {
+        val parts = ArrayList<String>()
+        try {
+            val wm = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            parts += "wifi=${if (wm?.isWifiEnabled == true) "on" else "off"}"
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            var wifiNets = 0; var wifiNoInternet = 0
+            @Suppress("DEPRECATION")
+            for (n in cm.allNetworks) {
+                val caps = cm.getNetworkCapabilities(n) ?: continue
+                if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue
+                wifiNets++
+                if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) wifiNoInternet++
+            }
+            parts += "wifi_nets=$wifiNets"; parts += "wifi_no_internet=$wifiNoInternet"
+            val active = cm.getNetworkCapabilities(cm.activeNetwork)
+            parts += "default=" + when {
+                active == null -> "none"
+                active.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                active.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+                else -> "other"
+            }
+        } catch (t: Throwable) { parts += "wifi=?" }
+        try {
+            val ad = getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+            parts += "bt=${if (ad?.isEnabled == true) "on" else "off"}"
+            if (ad != null && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                val a2dp = ad.getProfileConnectionState(android.bluetooth.BluetoothProfile.A2DP) == android.bluetooth.BluetoothProfile.STATE_CONNECTED
+                val hfp = ad.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET) == android.bluetooth.BluetoothProfile.STATE_CONNECTED
+                parts += "bt_audio=$a2dp"; parts += "bt_call=$hfp"
+            } else parts += "bt_audio=?"
+        } catch (t: Throwable) { parts += "bt=?" }
+        parts += "car_mode=${isCarMode()}"
+        return parts.joinToString(" ").also { radiosNow = it }
+    }
+
     private var lastTickNs = 0L
     private var lastSent = 0L
 
@@ -310,6 +465,9 @@ class ProbeService : LifecycleService() {
             inStall = false
             log.event("Frames resumed")
         }
+
+        val radios = radioState()
+        if (radios != lastRadios) { log.event("Radios: $radios"); lastRadios = radios }
 
         val screen = power.isInteractive
         if (screen != lastScreen) { log.event("Screen ${if (screen) "on" else "off"}"); lastScreen = screen }
@@ -337,6 +495,16 @@ class ProbeService : LifecycleService() {
             log.event("Pi reports: undervoltage ${pi.underVoltageNow} strip error ${pi.stripError} throttled ${pi.throttledNow} cpu ${pi.cpuTempC} C")
         }
         ble?.let { if (ticks % 30 == 0) log.event("link seq=${it.currentSeq} sent=${bs.sent} echoed=${bs.echoed} lost=${bs.lost} state=${bs.state}") }
+        // A press that no frame served (stalled or paused): use the last preview instead.
+        Reports.pending.get()?.let { req ->
+            if (now - req.elapsedNs > MARK_TIMEOUT_NS && Reports.pending.compareAndSet(req, null)) {
+                val pf = ProbeState.frame.value
+                control.execute {
+                    serveMark(req, pf?.bitmap, pf?.contentX0 ?: 0f, pf?.contentY0 ?: 0f, pf?.contentW ?: 1f, pf?.contentH ?: 1f, false,
+                        lastFi, lastClip, lastPtsUs, lastTrace, lastCandidates, pf?.size ?: 0)
+                }
+            }
+        }
         val d = detector
         val stats: ProbeStats
         val personsMax: Int
@@ -380,6 +548,22 @@ class ProbeService : LifecycleService() {
         }
         ProbeState.stats.value = stats
         if (logNow) log.row(stats, personsMax)
+        trace.add(statusLine(stats))
+    }
+
+    /** 1 Hz "s" trace line: speed, heat and link, so their development can be plotted next to the frames. */
+    private fun statusLine(s: ProbeStats): String = buildString {
+        with(TraceLog) {
+            append("{\"t\":\"s\",\"ms\":").append(trace.ms()).append(",\"fps\":").num(s.fps, 1)
+            append(",\"pre\":").num(s.preMs, 1).append(",\"inf\":").num(s.inferMs, 1).append(",\"post\":").num(s.postMs, 1).append(",\"lag\":").num(s.delayMs, 1)
+            append(",\"frames\":").append(s.frames).append(",\"stalls\":").append(s.stalls).append(",\"stalled\":").append(inStall)
+            append(",\"thermal\":").append(s.thermalStatus).append(",\"headroom\":").num(s.headroom, 3)
+            append(",\"batt_c\":").num(s.batteryTempC, 1).append(",\"batt\":").append(s.batteryPct).append(",\"chg\":").append(s.charging)
+            append(",\"screen\":").append(s.screenOn).append(",\"car\":").append(s.carMode)
+            append(",\"ble\":").append(TraceLog.q(s.ble.state)).append(",\"ble_sent\":").append(s.ble.sent).append(",\"ble_lost\":").append(s.ble.lost)
+            append(",\"rtt95\":").num(s.ble.rttP95, 1).append(",\"pi_age\":").append(s.piAgeMs)
+            append(",\"pi_lit\":").append(s.pi?.litTargets ?: -1).append(",\"radios\":").append(TraceLog.q(radiosNow)).append(",\"drops\":").append(trace.droppedTotal).append('}')
+        }
     }
 
     private fun isCarMode(): Boolean =
@@ -404,7 +588,9 @@ class ProbeService : LifecycleService() {
             stopBle()
             synchronized(pipeLock) { detector?.close(); detector = null }
             if (startedNs != 0L) {
-                log.event("Probe stopped after ${(SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000_000L} s, $stalls stalls")
+                log.event("Probe stopped after ${(SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000_000L} s, $stalls stalls, ${trace.droppedTotal} trace lines dropped")
+                trace.add("{\"t\":\"stop\",\"ms\":${trace.ms()},\"utc\":${TraceLog.q(ProbeLog.utcFormat().format(java.util.Date()))}}")
+                trace.close()
                 power.removeThermalStatusListener(thermalListener)
             }
             wakeLock?.let { if (it.isHeld) it.release() }

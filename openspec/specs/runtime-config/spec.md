@@ -1,7 +1,7 @@
 # runtime-config Specification
 
 ## Purpose
-How the detector is configured, started and run on the Raspberry Pi and on a development PC. Describes `code/config.yaml`, the argument handling in `code/detection.py`, and the scripts `install.sh`, `test.sh`, `run.sh` and `e-sight.service` on master.
+How the detector is configured, started and run on the Raspberry Pi and on a development PC. Describes `code/config.yaml`, the argument handling in `code/detection.py`, and the scripts `install.sh`, `test.sh`, `run.sh` and `e-sight.service` on master. **Being replaced:** the open change `split-phone-detector-pi-led` removes the all-on-Pi parts of this spec (step 6 code removal done 2026-12-31); read its delta spec for the current behaviour until the change is archived.
 
 ## Requirements
 

@@ -1,0 +1,41 @@
+# Phone probe logs: trace and reports
+
+The phone app is the simulator, so its logs are the main way problems get debugged. Two things are written for that, on top of the CSV and the events file described in README.md.
+
+## 1. Per-frame trace: `esight-trace v1`
+
+File: `logs/trace_<stamp>.jsonl` in the app's private folder (parts `trace_<stamp>_1.jsonl`, ... after 8 MB each; the 50 MB log cap applies). It is in every log dump. JSON Lines: one object per line, `"t"` is the type. `"ms"` is milliseconds since the trace started (monotonic). Lines are queued and written by a background thread and flushed at least once a second; if the queue ever overflows a `drop` line says how many lines were lost.
+
+Coordinates: `[x1, y1, x2, y2]` as 0..1 of the picture **without** the letterbox bars, 3 decimals.
+
+| t | When | Fields |
+|---|------|--------|
+| `run` | each (re)start of the pipeline, and at the top of each rotated part | `v`, `src` ("phone"; the PC runner writes "pc"), `utc`, `app`, `vc`, `device`, `android`, `model`, `model_file`, `imgsz`, `backend` (used), `backend_wanted`, `conf` (shown threshold), `iou`, `floor`, `source` (camera/video), `videos`, `max_speed`, `ble`, `ble_real`, `hfov`, `leds`, `show_leds` |
+| `clip` | a video clip starts | `clip` (0-based index), `of`, `name`, `w`, `h` |
+| `f` | every processed frame | `clip` (-1 = camera), `fi` (frame number in the clip, counting skipped frames; camera: since start), `pts` (video position in ms; camera: sensor time in ms), `lag` (capture or decode to result, ms), `pre`, `inf`, `post` (ms per stage), `det` (every candidate after NMS down to `floor`: `[x1,y1,x2,y2,conf]`; shown = `conf >= run.conf`), `led` (uncalibrated LED estimate `int(cx*(leds-1))` of each shown box, in order), `seq` (last Bluetooth message number sent, -1 if off) |
+| `s` | once a second | `fps`, `pre`, `inf`, `post`, `lag`, `frames`, `stalls`, `stalled`, `thermal` (0..6), `headroom`, `batt_c`, `batt`, `chg`, `screen`, `car`, `ble`, `ble_sent`, `ble_lost`, `rtt95`, `pi_age`, `pi_lit`, `radios` (Wi-Fi, Bluetooth audio, car mode), `drops` |
+| `mark` | "Something's wrong here" was pressed | `clip`, `fi`, `pts`, `live` (false = no new frame came, the last one was used), `utc_ms`, `report` (folder name) |
+| `drop` | lines were lost | `n`, `total` |
+| `stop` | detection stopped | `utc` |
+
+Planned in the shared-core merge (versionCode 8): each `det` entry gets a 6th element, its fate (`"shown"`, `"low"`, `"max_det"` or `"policy:<reason>"`), and `f` gets `tg` (`[det_index, track_id, bearing_deg, width_deg, led_est]`). Readers should ignore fields they don't know.
+
+`fi`/`clip`/`pts` identify a frame in a clip exactly, so the PC runner can replay a trace through the same code with other settings (any `conf` above `floor` replays exactly). The Bluetooth `seq` matches `link seq=` in the phone and Pi logs.
+
+## 2. "Something's wrong here" reports
+
+The flag button (above start/stop, only while running) saves one folder per press:
+
+```
+Download/E-sight/reports/2027-01-01_00-27-35_video_0003/
+  frame.png     the exact picture the model got for the next frame after the press
+                (model input size, letterbox bars cut off, lossless)
+  screen.jpg    the app's own screen at the press, with boxes and LEDs (PixelCopy, no permission)
+  report.json   time, frame ids, every detection with why it was or wasn't shown, LED estimates,
+                settings, app version, speed, heat, Bluetooth and Pi state, the frame's trace line
+  events.txt    the last 60 lines of the event log
+  before/       about 3 s before the press: f_c<clip>_<fi>.jpg (320 px wide, ~5 per second)
+                and before.jsonl with the trace line of each
+```
+
+The folder name is local time plus the clip name (or `camera`). `report.json` has `time.local` (with UTC offset), `time.utc`, `time.utc_ms`, `time.trace_ms` (the trace's `ms`), and `frame.fi`, `frame.clip`, `frame.clip_name`, `frame.clip_pos` (`mm:ss.s`) and `frame.pts_ms`, so the same frame can be found in the trace and in the video. Only the newest 30 report folders are kept. Pictures can show people and number plates: they stay in the phone's Download folder (and the PC after `phone-sync.cmd`, which copies them to `reports\`) until MK shares one.

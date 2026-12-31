@@ -16,7 +16,7 @@ import java.util.TimeZone
  */
 class ProbeLog(context: Context) {
     private val dir = logDir(context)
-    private val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
     val csv = File(dir, "probe_$stamp.csv")
     val events = File(dir, "probe_${stamp}_events.txt")
     // UTC with milliseconds, same format as the Pi's logs, so the two can be lined up.

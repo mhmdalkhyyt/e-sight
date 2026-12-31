@@ -1,7 +1,7 @@
 # dev-simulator Specification
 
 ## Purpose
-Let a developer play a real video (or webcam) on a PC through the same detection-to-LED logic the Pi runs, with the 60-LED strip drawn as a HUD over the video. Describes `code/dev/` (`simulate.py`, `hud.py`, `settings.py`, launchers) on master. Nothing in `code/dev/` is installed or used on the Pi.
+Let a developer play a real video (or webcam) on a PC through the same detection-to-LED logic the Pi runs, with the 60-LED strip drawn as a HUD over the video. Describes `code/dev/` (`simulate.py`, `hud.py`, `settings.py`, launchers) on master. Nothing in `code/dev/` is installed or used on the Pi. **Being replaced:** the open change `split-phone-detector-pi-led` removes the all-on-Pi parts of this spec (step 6 code removal done 2026-12-31); read its delta spec for the current behaviour until the change is archived.
 
 ## Requirements
 
