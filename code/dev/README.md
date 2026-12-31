@@ -69,6 +69,7 @@ in that order, then `config.yaml`. Relative paths are from `code/`.
 | `--hud` | `ESIGHT_HUD` | `bottom` | Strip at `bottom` or `top` |
 | `--boxes` / `--no-boxes` | `ESIGHT_BOXES` | on | Detection boxes and the edge-margin frame |
 | `--debug` | `ESIGHT_DEBUG` | off | Print every detection |
+| `--send HOST[:PORT]` | `ESIGHT_SEND` | | Also send each frame's detections as [detection-link](../../docs/detection-link.md) messages over UDP to an LED node (port `link.udp_port`, 5005) |
 | `--set KEY=VALUE` | `ESIGHT_SET` (`;`-separated) | | Override any config value, e.g. `led.duration=1.0` |
 | `--env-file` | `ESIGHT_ENV_FILE` | `dev/.env` | Read a different .env |
 
@@ -90,6 +91,33 @@ python dev/simulate.py drive.mp4 --headless --output dev/out/run.mp4
 
 `yolo11n.pt`, `yolo11s.pt` and other official names are downloaded by
 Ultralytics on first use.
+
+## Driving an LED node (phone + Pi setup)
+
+`--send` makes the simulator act like the phone: every video frame it sends
+the accepted detections as bearings to an LED node, which lights its strip.
+Bearings assume the video covers `calibration.fov_degrees`, so an
+uncalibrated node lights the same LEDs as the HUD (give or take one).
+
+```powershell
+# Everything on this PC: LED node in one terminal (strip drawn in the console)...
+python led_node.py --test
+# ...the simulator in another
+.\dev\dev.cmd drive.mp4 --send 127.0.0.1
+
+# The real strip: on the Pi (same Wi-Fi), set mode.role: led_node and run
+#   sudo ./run.sh            (or: sudo python3 led_node.py)
+# then on the PC
+.\dev\dev.cmd drive.mp4 --send 192.168.1.20
+```
+
+With `--send` the HUD gets one more line with the LED node's own report: link
+up or down, messages per second, lost messages, which LEDs it lit, its
+temperature and undervoltage. "no status" means the node isn't reachable.
+
+Pause the video or close the simulator and the node's strip goes dark within
+`link.timeout` (0.5 s), then shows the dim idle marker after 2 s. Windows may
+ask to allow Python through the firewall the first time `led_node.py` listens.
 
 ## Reading the HUD
 

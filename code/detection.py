@@ -7,14 +7,15 @@ Detects humans using YOLO and displays their position on LED strip
 import os
 import sys
 import cv2
-import yaml
 import time
 import argparse
 from pathlib import Path
 
 from camera import LatestFrameCamera
 from detector import create_detector, draw_detections
-from led_display import LEDDisplay, LEDError
+from esight_config import load_config, create_default_config  # noqa: F401 (re-exported)
+from esight_log import add_health, setup_logging
+from led_display import LEDDisplay, LEDError, create_strip
 
 
 class FPSCounter:
@@ -33,93 +34,6 @@ class FPSCounter:
             self.frame_count = 0
             self.start_time = time.time()
         return self.fps
-
-
-def load_config(config_path: str = "config.yaml") -> dict:
-    """Load configuration from YAML file"""
-    try:
-        with open(config_path, 'r') as f:
-            config = yaml.safe_load(f)
-        return config
-    except FileNotFoundError:
-        print(f"❌ Config file not found: {config_path}")
-        print("Creating default config...")
-        return create_default_config()
-    except Exception as e:
-        print(f"❌ Error loading config: {e}")
-        sys.exit(1)
-
-
-def create_default_config() -> dict:
-    """Create default configuration"""
-    return {
-        'mode': {'test': False, 'debug': False},
-        'camera': {'source': 0, 'width': 320, 'height': 240, 'fps': 10},
-        'detection': {
-            'backend': 'ncnn',
-            'model_path': 'yolo11n_320_ncnn_model',
-            'imgsz': 320,
-            'threads': 3,
-            'confidence_threshold': 0.5,
-            'target_classes': [0],  # person class
-            'max_distance': 10.0
-        },
-        'led': {
-            'count': 60, 'pin': 18, 'brightness': 5,
-            'frequency': 800000, 'dma': 10, 'invert': False,
-            'channel': 0, 'duration': 0.5
-        },
-        'colors': {
-            'target': [12, 24, 244],
-            'neighbor': [0, 255, 0],
-            'neighbor_dimming': 0.5
-        },
-        'performance': {
-            'frame_skip': 0, 'save_frames': False,
-            'output_dir': 'results', 'show_fps': True
-        },
-        'safety': {
-            'min_detection_area': 250,
-            'edge_margin': 0.1
-        }
-    }
-
-
-def init_led_controller(config: dict, test_mode: bool):
-    """Initialize LED controller (real or simulated)"""
-    if test_mode:
-        # Use simulator
-        from led_simulator import LEDSimulator
-        led_controller = LEDSimulator(
-            led_count=config['led']['count'],
-            brightness=config['led']['brightness']
-        )
-        led_controller.begin()
-        print("✅ LED Simulator initialized")
-        return led_controller
-    else:
-        # Use real hardware
-        try:
-            from rpi_ws281x import Adafruit_NeoPixel
-            led_controller = Adafruit_NeoPixel(
-                config['led']['count'],
-                config['led']['pin'],
-                config['led']['frequency'],
-                config['led']['dma'],
-                config['led']['invert'],
-                config['led']['brightness'],
-                config['led']['channel']
-            )
-            led_controller.begin()
-            print("✅ Hardware LED strip initialized")
-            return led_controller
-        except ImportError:
-            print("❌ rpi_ws281x not available. Install it or use --test mode")
-            sys.exit(1)
-        except Exception as e:
-            print(f"❌ Failed to initialize LED hardware: {e}")
-            print("Try running with sudo or check GPIO permissions")
-            sys.exit(1)
 
 
 def rejection_reason(x1: float, y1: float, x2: float, y2: float, conf: float,
@@ -212,6 +126,7 @@ def main():
     
     test_mode = config['mode']['test']
     debug_mode = config['mode']['debug']
+    log_folder = setup_logging(config, 'detection')
     
     print("=" * 80)
     print("🚗 E-sight Human Detection System")
@@ -220,10 +135,12 @@ def main():
     print(f"Debug: {'ON' if debug_mode else 'OFF'}")
     print(f"Camera source: {config['camera']['source']}")
     print(f"Model: {config['detection']['model_path']}")
+    if log_folder:
+        print(f"Log: {log_folder} (collect with: python3 logdump.py)")
     print("=" * 80)
     
     # Initialize LED controller
-    led_display = LEDDisplay(init_led_controller(config, test_mode), config)
+    led_display = LEDDisplay(create_strip(config, test_mode), config)
     led_display.start()
     
     # Load YOLO model
@@ -261,6 +178,7 @@ def main():
     
     # FPS counter
     fps_counter = FPSCounter()
+    add_health(lambda: f"fps={fps_counter.fps:.1f} frames={frame_count}")
     frame_count = 0
     frame_skip = config['performance']['frame_skip']
     exit_code = 0

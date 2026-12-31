@@ -20,6 +20,8 @@ from pathlib import Path
 
 import yaml
 
+from esight_config import create_default_config, fill_defaults
+
 CODE_DIR = Path(__file__).resolve().parent.parent
 DEV_DIR = Path(__file__).resolve().parent
 
@@ -62,6 +64,10 @@ SETTINGS = {
     'hud':         ('ESIGHT_HUD', str, 'bottom', "Where to draw the LED strip: bottom or top"),
     'boxes':       ('ESIGHT_BOXES', _bool, True, "Draw detection boxes and edge margins"),
     'debug':       ('ESIGHT_DEBUG', _bool, False, "Print every detection"),
+    'send':        ('ESIGHT_SEND', str, None,
+                    "Also send each frame's detections as detection-link messages over UDP "
+                    "to an LED node: host or host:port (e.g. 192.168.1.20, or 127.0.0.1 "
+                    "for led_node.py on this PC)"),
 }
 
 
@@ -179,7 +185,7 @@ def load_settings(argv=None):
     # Start from the same config.yaml the Pi uses
     s['config'] = _resolve_path(s['config'])
     with open(s['config'], 'r', encoding='utf-8') as f:
-        config = copy.deepcopy(yaml.safe_load(f))
+        config = fill_defaults(copy.deepcopy(yaml.safe_load(f)) or {}, create_default_config())
 
     det = config['detection']
     if s['model']:

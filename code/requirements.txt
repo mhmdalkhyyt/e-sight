@@ -13,6 +13,9 @@ PyYAML>=6.0
 # Install with: sudo pip install rpi-ws281x
 # rpi-ws281x>=5.0.0
 
+# Optional: LED node over Bluetooth (mode.role "led_node", link.transport "ble")
+# bless>=0.2.6   (uses BlueZ over D-Bus; the LED node needs only PyYAML otherwise)
+
 # Optional: For Raspberry Pi camera support
 # picamera2>=0.3.0
 
