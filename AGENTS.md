@@ -41,6 +41,11 @@ code/
   hurstor.py             tiny camera-resolution probe
   indiersmagiskascript.sh  unrelated labelImg setup notes
   imgs/, results/, result.jpg  sample/debug images
+spikes/                  throw-away feasibility tests for the phone + Pi plan (spikes S1/S2)
+  phone-probe/           Android test app (Kotlin): YOLO11n on S23+ NPU/GPU/CPU from camera or video,
+                         heat/stall/BLE logging, debug screen; README has install and test steps
+  pi-ble-echo/ble_echo.py  Pi BLE echo + status receiver for the link test (needs `pip install bless`)
+.github/workflows/phone-probe.yml  builds the phone-probe APK, publishes pre-release `phone-probe-latest`
 docs/                    PIR sensor notes, visualisation images
 Orion.prompt             original project brief (.Orion_prompt.txt is a duplicate)
 ```
@@ -72,7 +77,7 @@ sudo python3 interface.py 30 2  # light LED 30 for 2 s to check wiring
 
 On a PC (Windows: `.\dev\dev.cmd <video>` or `.\dev\dev.ps1 <video>`; Linux/macOS: `./dev/dev.sh <video>`) the dev simulator creates `.venv-dev`, installs `requirements-dev.txt` and plays the video with the LED HUD drawn on it. `python detection.py --test --debug --video <file>` also works on Windows; the `.sh` scripts need bash.
 
-There is **no test suite, linter config or CI** yet. Before claiming a change works, at least run `python3 -m py_compile code/*.py`, and run `detection.py --test --video <file>` when you can. Say plainly when something was not run on a real Pi.
+There is **no test suite, linter config or CI** for the Pi code yet (the only workflow builds the phone-probe spike APK). Before claiming a change works, at least run `python3 -m py_compile code/*.py`, and run `detection.py --test --video <file>` when you can. Say plainly when something was not run on a real Pi.
 
 ## Conventions
 
