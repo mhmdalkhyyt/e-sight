@@ -6,7 +6,7 @@ Guide for AI coding agents (and humans) working in this repository. Keep it curr
 
 E-sight is a pedestrian-spotting HUD for a car. A camera on a Raspberry Pi feeds a YOLO person detector, and the horizontal position of each detected person lights one LED on a 60-LED WS281x strip mounted on the dashboard. The target board today is a **Raspberry Pi 3B+** (1 GB RAM, 4x Cortex-A53), so keep everything as light as possible on CPU and memory.
 
-The repo started as a proof of concept (Dec 2024) and is moving toward a real product. A new architecture and a possible Rust rewrite are being evaluated but **nothing is decided**: describe and change the code as it is, and raise big architectural moves as an OpenSpec change first (see below).
+The repo started as a proof of concept (Dec 2024) and is moving toward a real product. A new architecture is being evaluated (a Rust rewrite was ruled out on 2026-12-31; the code stays in Python): describe and change the code as it is, and raise big architectural moves as an OpenSpec change first (see below).
 
 ## Layout
 
@@ -96,7 +96,8 @@ This repo uses [OpenSpec](https://openspec.dev) 2.x. Specs live in `openspec/spe
 
 ## Work in flight (as of 2026-12-31)
 
-No open pull requests. The LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-free ncnn runtime (#7) and PC dev simulator (#8) merged into master on 2026-12-31; #4 (Docker) and #5 (old detection fix) were closed as obsolete.
+No open code pull requests. The LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-free ncnn runtime (#7) and PC dev simulator (#8) merged into master on 2026-12-31; #4 (Docker) and #5 (old detection fix) were closed as obsolete.
 
 - None of the merged speed work has been measured on a real Pi 3B+ yet. Measure FPS and memory there before further performance or architecture work.
-- A new architecture and a possible Rust rewrite are being evaluated, not decided.
+- A new architecture is being evaluated, not decided. A Rust rewrite was ruled out on 2026-12-31.
+- OpenSpec change `split-phone-detector-pi-led` (draft PR #12, proposal only, not implemented): phone app detects and sends bearings over BLE, Pi becomes an LED node. Spikes on the phone and the BLE link come first.
