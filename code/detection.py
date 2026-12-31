@@ -122,10 +122,10 @@ def init_led_controller(config: dict, test_mode: bool):
             sys.exit(1)
 
 
-def is_valid_detection(x1: float, y1: float, x2: float, y2: float, conf: float,
-                       frame_width: int, frame_height: int, config: dict) -> bool:
+def rejection_reason(x1: float, y1: float, x2: float, y2: float, conf: float,
+                     frame_width: int, frame_height: int, config: dict):
     """
-    Check if detection meets safety criteria
+    Check a detection against the safety criteria
     
     Args:
         x1, y1, x2, y2: Bounding box corners in frame pixels
@@ -135,12 +135,13 @@ def is_valid_detection(x1: float, y1: float, x2: float, y2: float, conf: float,
         config: Configuration dict
     
     Returns:
-        True if detection is valid
+        None if the detection is valid, otherwise why it was rejected
+        ("area", "edge" or "confidence")
     """
     # Check minimum area
     area = (x2 - x1) * (y2 - y1)
     if area < config['safety']['min_detection_area']:
-        return False
+        return "area"
     
     # Check edge margin
     margin = config['safety']['edge_margin']
@@ -149,13 +150,44 @@ def is_valid_detection(x1: float, y1: float, x2: float, y2: float, conf: float,
     
     if (x1 < margin_x or x2 > frame_width - margin_x or
         y1 < margin_y or y2 > frame_height - margin_y):
-        return False
+        return "edge"
     
     # Check confidence
     if conf < config['detection']['confidence_threshold']:
-        return False
+        return "confidence"
     
-    return True
+    return None
+
+
+def is_valid_detection(x1: float, y1: float, x2: float, y2: float, conf: float,
+                       frame_width: int, frame_height: int, config: dict) -> bool:
+    """True if the detection meets the safety criteria (see rejection_reason)"""
+    return rejection_reason(x1, y1, x2, y2, conf, frame_width, frame_height, config) is None
+
+
+def led_index_for(center_x: float, frame_width: int, config: dict) -> int:
+    """Map a horizontal position in the frame to an LED index on the strip"""
+    return int(center_x / frame_width * (config['led']['count'] - 1))
+
+
+def map_detections_to_leds(detections, frame_width: int, frame_height: int, config: dict):
+    """
+    Apply the safety filters and map each detection to an LED.
+
+    This is the whole detection-to-LED decision, shared by the Pi loop and
+    the dev simulator (dev/simulate.py).
+
+    Returns:
+        List of (x1, y1, x2, y2, conf, led_idx); led_idx is None for
+        detections the safety filters rejected.
+    """
+    mapped = []
+    for x1, y1, x2, y2, conf in detections:
+        led_idx = None
+        if is_valid_detection(x1, y1, x2, y2, conf, frame_width, frame_height, config):
+            led_idx = led_index_for((x1 + x2) / 2, frame_width, config)
+        mapped.append((x1, y1, x2, y2, conf, led_idx))
+    return mapped
 
 
 def main():
@@ -253,23 +285,16 @@ def main():
             detections = detector.detect(frame)
             
             # Process detections
-            detections_found = 0
             led_indices = []
-            for x1, y1, x2, y2, conf in detections:
-                # Validate detection
-                if not is_valid_detection(x1, y1, x2, y2, conf, frame_width, frame_height, config):
+            for x1, y1, x2, y2, conf, led_idx in map_detections_to_leds(
+                    detections, frame_width, frame_height, config):
+                if led_idx is None:
                     continue
-                
-                detections_found += 1
-                center_x = (x1 + x2) / 2
-                
-                # Map to LED index (0-59)
-                led_idx = int(center_x / frame_width * (config['led']['count'] - 1))
-                
                 if debug_mode:
+                    center_x = (x1 + x2) / 2
                     print(f"\n👤 Person detected at x={center_x:.1f} (conf={conf:.2f}) → LED {led_idx}")
-                
                 led_indices.append(led_idx)
+            detections_found = len(led_indices)
             
             # Show this frame's detections on the LED strip
             led_display.update(led_indices)

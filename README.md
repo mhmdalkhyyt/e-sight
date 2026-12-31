@@ -61,6 +61,17 @@ chmod +x install.sh
 ./test.sh /path/to/video.mp4
 ```
 
+### Simulate on a PC with a video and an LED HUD
+
+```powershell
+cd code
+.\dev\dev.ps1 C:\videos\drive.mp4 --detect-fps 4   # ./dev/dev.sh on Linux/macOS
+```
+
+Runs the Pi's detection-to-LED logic on a real video and draws the LED strip
+over it. Model, paths and settings come from launch arguments or `ESIGHT_*`
+environment variables. See [code/dev/README.md](code/dev/README.md).
+
 ### Run on Raspberry Pi
 
 ```bash

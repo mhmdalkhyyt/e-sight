@@ -47,3 +47,10 @@ Orion.prompt
 code/Dockerfile
 code/docker-compose.yml
 code/start.sh
+
+# Dev simulator
+!.env.example
+.venv-dev/
+code/dev/out/
+code/dev/videos/
+code/videos/
