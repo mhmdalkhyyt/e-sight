@@ -26,6 +26,8 @@ data class ProbeConfig(
     val bleEnabled: Boolean = false,
     val bleSendDetections: Boolean = false,
     val confThreshold: Float = 0.30f,
+    /** Debug overlay: write the LED each person maps to and draw the strip (UI only). */
+    val showLeds: Boolean = false,
 )
 
 /** One detected person in model-input pixels (letterboxed square of side [ProbeFrame.size]). */

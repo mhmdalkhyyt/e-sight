@@ -43,9 +43,9 @@ class ScreenshotTest {
             litTargets = 2, uptimeS = 7300, ledCount = 60, lit = listOf(14, 47)),
     )
 
-    private fun main(stats: ProbeStats, frame: ProbeFrame?, sheet: Boolean): View {
+    private fun main(stats: ProbeStats, frame: ProbeFrame?, sheet: Boolean, leds: Boolean = false): View {
         val ui = MainUi(paparazzi.context)
-        ui.bindConfig(ProbeConfig(source = Source.VIDEO, bleEnabled = true))
+        ui.bindConfig(ProbeConfig(source = Source.VIDEO, bleEnabled = true, showLeds = leds))
         ui.bindStats(stats)
         ui.bindFrame(frame)
         if (sheet) ui.openSheet(animate = false)
@@ -54,6 +54,7 @@ class ScreenshotTest {
 
     @Test fun mainIdle() = paparazzi.snapshot(main(ProbeStats(), null, false))
     @Test fun mainRunning() = paparazzi.snapshot(main(running, sampleFrame(), false))
+    @Test fun mainLedDebug() = paparazzi.snapshot(main(running, sampleFrame(), false, leds = true))
     @Test fun settingsSheet() = paparazzi.snapshot(main(running, sampleFrame(), true))
 
     @Test fun debugScreen() {

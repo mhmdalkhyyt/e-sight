@@ -34,6 +34,7 @@ class MainUi(private val ctx: Context) {
     var onMaxSpeed: (Boolean) -> Unit = {}
     var onBle: (Boolean) -> Unit = {}
     var onBleReal: (Boolean) -> Unit = {}
+    var onShowLeds: (Boolean) -> Unit = {}
     var onDebug: () -> Unit = {}
     var onSaveDump: () -> Unit = {}
     var onShareDump: () -> Unit = {}
@@ -63,6 +64,7 @@ class MainUi(private val ctx: Context) {
     private lateinit var maxSpeedRow: SwitchRow
     private lateinit var bleRow: SwitchRow
     private lateinit var bleRealRow: SwitchRow
+    private lateinit var ledsRow: SwitchRow
     private val details = Ui.text(ctx, "", 12f, Ui.MUTED).apply { typeface = Typeface.MONOSPACE }
 
     private val pulse = ObjectAnimator.ofFloat(dot, "alpha", 1f, 0.35f).apply {
@@ -191,6 +193,10 @@ class MainUi(private val ctx: Context) {
         bleRealRow = SwitchRow(ctx, "Send real detections", "Off: dummy pattern for timing") { onBleReal(it) }
         add(body, bleRealRow, 0)
 
+        section(body, "Debug")
+        ledsRow = SwitchRow(ctx, "Show LED targets", "Writes which LED each person lights; estimate unless the Pi reports it") { onShowLeds(it) }
+        add(body, ledsRow, 0)
+
         section(body, "Tools")
         add(body, Ui.pillButton(ctx, "Open debug screen", filled = true) { onDebug() }, 0)
         add(body, Ui.pillButton(ctx, "Save log dump to Download/E-sight") { onSaveDump() }, 12)
@@ -234,6 +240,9 @@ class MainUi(private val ctx: Context) {
         maxSpeedRow.checked = c.videoMaxSpeed
         bleRow.checked = c.bleEnabled
         bleRealRow.checked = c.bleSendDetections
+        ledsRow.checked = c.showLeds
+        overlay.showLeds = c.showLeds
+        overlay.invalidate()
     }
 
     fun bindFrame(f: ProbeFrame?) { overlay.frame = f; overlay.invalidate() }
@@ -260,6 +269,9 @@ class MainUi(private val ctx: Context) {
         heatText.text = when { s.thermalStatus <= 1 -> "Heat OK"; s.thermalStatus == 2 -> "Warm"; else -> "Hot!" }
         heatText.setTextColor(heatColor)
         details.text = detailsText(s)
+        // Real LEDs from the Pi status, only when fresh.
+        overlay.piLit = if (s.pi != null && s.piAgeMs in 0..2500) s.pi.lit else null
+        overlay.piLedCount = s.pi?.ledCount ?: 60
     }
 
     private fun detailsText(s: ProbeStats): String {
@@ -284,6 +296,10 @@ class MainUi(private val ctx: Context) {
 /** Draws what the model saw, filling the screen height, with amber rounded person boxes. */
 class OverlayView(context: Context) : View(context) {
     var frame: ProbeFrame? = null
+    var showLeds = false
+    /** LEDs the Pi says are lit (null = no fresh Pi status). */
+    var piLit: List<Int>? = null
+    var piLedCount = 60
     private val d = context.resources.displayMetrics.density
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.PERSON; style = Paint.Style.STROKE; strokeWidth = 3.5f * d }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(0x40, 0xFF, 0xB0, 0x20); style = Paint.Style.STROKE; strokeWidth = 10f * d }
@@ -295,6 +311,21 @@ class OverlayView(context: Context) : View(context) {
     private val dst = RectF()
     private val src = Rect()
     private val r = RectF()
+    private val ledOff = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x3A, 0x44, 0x50) }
+    private val ledEst = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.PERSON }
+    private val ledPi = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.PRIMARY; style = Paint.Style.STROKE; strokeWidth = 2.5f * d }
+    private val stripBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(0xD9, 0x15, 0x1A, 0x21) }
+    private val stripText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.MUTED; textSize = 12f * d }
+    private val estLeds = ArrayList<Int>()
+
+    companion object {
+        /**
+         * Same mapping as today's Pi code (detection.py): LED = int(centre_x / width * (count - 1)).
+         * The Pi will own the real, calibrated mapping; this is the uncalibrated estimate.
+         */
+        fun estimateLed(centerXNorm: Float, count: Int = 60): Int =
+            (centerXNorm.coerceIn(0f, 1f) * (count - 1)).toInt()
+    }
 
     override fun onDraw(canvas: Canvas) {
         val f = frame
@@ -313,15 +344,39 @@ class OverlayView(context: Context) : View(context) {
         dst.set(left + f.contentX0 * k, top + f.contentY0 * k, left + (f.contentX0 + f.contentW) * k, top + (f.contentY0 + f.contentH) * k)
         canvas.drawBitmap(f.bitmap, src, dst, null)
         val rad = 10f * d
+        estLeds.clear()
         for (b in f.boxes) {
             r.set(left + b.x1 * k, top + b.y1 * k, left + b.x2 * k, top + b.y2 * k)
             canvas.drawRoundRect(r, rad, rad, glowPaint)
             canvas.drawRoundRect(r, rad, rad, boxPaint)
-            val label = String.format(Locale.US, "%d%%", (b.conf * 100).toInt())
+            var label = String.format(Locale.US, "%d%%", (b.conf * 100).toInt())
+            if (showLeds) {
+                val led = estimateLed(((b.x1 + b.x2) / 2f - f.contentX0) / f.contentW, piLedCount)
+                estLeds.add(led)
+                label += "  LED $led" + if (piLit == null) " (est.)" else ""
+            }
             val w = chipText.measureText(label) + 12 * d
             val cyTop = maxOf(dst.top, r.top - 22 * d)
             canvas.drawRoundRect(r.left, cyTop, r.left + w, cyTop + 20 * d, 10 * d, 10 * d, chipPaint)
             canvas.drawText(label, r.left + 6 * d, cyTop + 15 * d, chipText)
+        }
+        if (showLeds) drawStrip(canvas)
+    }
+
+    /** The dashboard strip in miniature: amber = estimated target, teal ring = lit on the Pi. */
+    private fun drawStrip(canvas: Canvas) {
+        val n = piLedCount.coerceIn(1, 64)
+        val x0 = 236 * d; val x1 = width - 140 * d
+        if (x1 - x0 < 200 * d) return
+        val yc = height - 44 * d
+        canvas.drawRoundRect(x0 - 12 * d, yc - 26 * d, x1 + 12 * d, yc + 14 * d, 16 * d, 16 * d, stripBg)
+        canvas.drawText(if (piLit == null) "LED strip (estimate, no Pi)" else "LED strip (teal = lit on the Pi)", x0, yc - 10 * d, stripText)
+        val step = (x1 - x0) / (n - 1)
+        val rr = minOf(4f * d, step * 0.38f)
+        for (i in 0 until n) {
+            val x = x0 + i * step
+            canvas.drawCircle(x, yc + 2 * d, rr, if (i in estLeds) ledEst else ledOff)
+            if (piLit?.contains(i) == true) canvas.drawCircle(x, yc + 2 * d, rr + 3 * d, ledPi)
         }
     }
 }

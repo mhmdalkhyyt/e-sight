@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
             if (ProbeState.stats.value.running) start() // asks for Bluetooth permission if needed
         }
         ui.onBleReal = { update(config.copy(bleSendDetections = it)) }
+        ui.onShowLeds = { update(config.copy(showLeds = it), send = false) }
         ui.onDebug = { startActivity(Intent(this, DebugActivity::class.java)) }
         ui.onSaveDump = { dump(share = false) }
         ui.onShareDump = { dump(share = true) }
@@ -170,6 +171,7 @@ class MainActivity : ComponentActivity() {
         backend = runCatching { Backend.valueOf(prefs.getString("backend", "NPU")!!) }.getOrDefault(Backend.NPU),
         bleEnabled = prefs.getBoolean("ble", false),
         bleSendDetections = prefs.getBoolean("bleReal", false),
+        showLeds = prefs.getBoolean("showLeds", false),
     )
 
     private fun saveConfig(c: ProbeConfig) {
@@ -177,7 +179,7 @@ class MainActivity : ComponentActivity() {
             .putString("source", c.source.name).putString("video", c.videoUri?.toString())
             .putBoolean("maxSpeed", c.videoMaxSpeed).putString("model", c.model.name)
             .putString("backend", c.backend.name).putBoolean("ble", c.bleEnabled)
-            .putBoolean("bleReal", c.bleSendDetections).apply()
+            .putBoolean("bleReal", c.bleSendDetections).putBoolean("showLeds", c.showLeds).apply()
     }
 }
 
