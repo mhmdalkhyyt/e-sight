@@ -28,6 +28,8 @@ import cv2  # noqa: E402
 from detection import map_detections_to_leds, rejection_reason  # noqa: E402
 from detector import create_detector  # noqa: E402
 from led_display import LEDDisplay  # noqa: E402
+from link.protocol import Scene, Target, encode  # noqa: E402
+from link.udp import UdpSender  # noqa: E402
 
 from settings import DEV_DIR, load_settings  # noqa: E402
 from hud import VirtualStrip, draw_hud  # noqa: E402
@@ -53,6 +55,20 @@ def open_video(source, start: float):
     if start > 0 and not isinstance(source, int):
         cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
     return cap
+
+
+def scene_for(mapped, det_w: int, seq: int, config: dict) -> Scene:
+    """
+    Turn this frame's accepted detections into a detection-link scene.
+
+    The bearing assumes the video camera covers calibration.fov_degrees, so
+    an uncalibrated LED node lights the same LED as the local HUD.
+    """
+    fov = config['calibration']['fov_degrees']
+    targets = [Target(track_id=i, bearing=((x1 + x2) / 2 / det_w - 0.5) * fov,
+                      width=(x2 - x1) / det_w * fov, confidence=conf)
+               for i, (x1, y1, x2, y2, conf, led_idx, *_) in enumerate(mapped) if led_idx is not None]
+    return Scene(seq=seq & 0xFFFF, ttl_ms=config['link']['ttl_ms'], targets=targets)
 
 
 def main(argv=None):
@@ -86,6 +102,9 @@ def main(argv=None):
     clock = VideoClock()
     strip = VirtualStrip(config['led']['count'])
     leds = LEDDisplay(strip, config, clock=clock)  # driven by refresh(), not its thread
+
+    sender = UdpSender(s['send'], config['link']['udp_port']) if s['send'] else None
+    seq = 0
 
     writer = None
     if not s['headless']:
@@ -169,6 +188,11 @@ def main(argv=None):
                             state = f"LED {led_idx}" if led_idx is not None else f"filtered ({reason})"
                             print(f"t={t:7.2f}s  person x={(x1 + x2) / 2:6.1f} conf={conf:.2f} → {state}")
 
+                # One message per video frame, like the phone; nothing while paused
+                if sender:
+                    sender.send(encode(scene_for(mapped, det_w, seq, config)))
+                    seq += 1
+
                 # Same render path as the Pi, into the virtual strip
                 leds.refresh()
                 if strip.lit():
@@ -240,6 +264,8 @@ def main(argv=None):
         pass
     finally:
         cap.release()
+        if sender:
+            sender.close()
         if writer is not None:
             writer.release()
         if not s['headless']:
@@ -253,6 +279,8 @@ def main(argv=None):
     print(f"   LEDs lit on {lit_frames} frames ({100 * lit_frames / max(frames, 1):.0f}%)")
     if s['output']:
         print(f"   wrote {s['output']}")
+    if sender:
+        print(f"   sent {seq} detection-link messages to {s['send']}")
 
 
 if __name__ == "__main__":

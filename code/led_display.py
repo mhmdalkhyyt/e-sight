@@ -34,6 +34,8 @@ class LEDDisplay:
         self.target_color = Color(*config['colors']['target'])
         self.neighbor_color = Color(*dim_color(tuple(config['colors']['neighbor']),
                                                config['colors']['neighbor_dimming']))
+        self.idle_color = Color(*config['colors'].get('idle', (40, 16, 0)))
+        self.idle_led = config.get('link', {}).get('idle_led', 0)
         self.max_failures = max_failures
         self.refresh_interval = refresh_interval
 
@@ -43,6 +45,7 @@ class LEDDisplay:
         self._thread = Thread(target=self._run, daemon=True)
         self._error = None
         self._shown = None
+        self._idle = False
         self._failures = 0
 
     def start(self):
@@ -68,6 +71,33 @@ class LEDDisplay:
                 if 0 <= idx < self.led_count:
                     self._expiry[idx] = until
 
+    def show_scene(self, led_indices, ttl: float):
+        """
+        Replace everything shown with this scene (LED node, non-blocking).
+
+        Unlike update(), LEDs that are not in led_indices turn off at once,
+        and the ones that are stay lit for ttl seconds unless a newer scene
+        replaces them first.
+
+        Raises:
+            LEDError: if the strip has stopped working
+        """
+        if self._error:
+            raise self._error
+
+        until = self.clock() + ttl
+        with self._lock:
+            self._expiry = {idx: until for idx in led_indices if 0 <= idx < self.led_count}
+
+    def clear(self):
+        """Turn off every target LED at the next refresh"""
+        with self._lock:
+            self._expiry = {}
+
+    def set_idle(self, idle: bool):
+        """Show or hide the idle marker (no detector connected)"""
+        self._idle = idle
+
     def stop(self):
         """Stop the render thread and turn off every LED"""
         self._stop.set()
@@ -78,9 +108,11 @@ class LEDDisplay:
         except Exception as e:
             print(f"\n❌ Failed to turn off LEDs: {e}", file=sys.stderr)
 
-    def _frame(self, lit: set) -> dict:
+    def _frame(self, lit: set, idle: bool = False) -> dict:
         """Build the pixel map for a set of lit target LEDs"""
         pixels = {}
+        if idle and 0 <= self.idle_led < self.led_count:
+            pixels[self.idle_led] = self.idle_color
         for idx in lit:
             for n in (idx - 1, idx + 1):
                 if 0 <= n < self.led_count and n not in lit:
@@ -110,11 +142,12 @@ class LEDDisplay:
         with self._lock:
             self._expiry = {i: t for i, t in self._expiry.items() if t > now}
             lit = set(self._expiry)
+        state = (lit, self._idle)
 
-        if lit != self._shown:
+        if state != self._shown:
             try:
-                self._render(self._frame(lit))
-                self._shown = lit
+                self._render(self._frame(*state))
+                self._shown = state
                 self._failures = 0
             except Exception as e:
                 self._failures += 1
@@ -131,3 +164,40 @@ class LEDDisplay:
             if not self.refresh():
                 return
             self._stop.wait(self.refresh_interval)
+
+
+def create_strip(config: dict, test_mode: bool):
+    """Initialize LED controller (real or simulated)"""
+    if test_mode:
+        # Use simulator
+        from led_simulator import LEDSimulator
+        led_controller = LEDSimulator(
+            led_count=config['led']['count'],
+            brightness=config['led']['brightness']
+        )
+        led_controller.begin()
+        print("✅ LED Simulator initialized")
+        return led_controller
+    else:
+        # Use real hardware
+        try:
+            from rpi_ws281x import Adafruit_NeoPixel
+            led_controller = Adafruit_NeoPixel(
+                config['led']['count'],
+                config['led']['pin'],
+                config['led']['frequency'],
+                config['led']['dma'],
+                config['led']['invert'],
+                config['led']['brightness'],
+                config['led']['channel']
+            )
+            led_controller.begin()
+            print("✅ Hardware LED strip initialized")
+            return led_controller
+        except ImportError:
+            print("❌ rpi_ws281x not available. Install it or use --test mode")
+            sys.exit(1)
+        except Exception as e:
+            print(f"❌ Failed to initialize LED hardware: {e}")
+            print("Try running with sudo or check GPIO permissions")
+            sys.exit(1)

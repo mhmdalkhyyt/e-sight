@@ -5,6 +5,7 @@
 mode:
   test: false  # Set to true for simulation mode (no hardware required)
   debug: false  # Enable debug logging
+  role: "standalone"  # "standalone" = camera + detection on the Pi; "led_node" = phone/PC detects, Pi only lights the LEDs (esight.py picks)
 
 # Camera Settings
 camera:
@@ -39,6 +40,7 @@ colors:
   target: [12, 24, 244]  # Blue for detected person
   neighbor: [0, 255, 0]  # Green for neighboring LEDs
   neighbor_dimming: 0.5  # Factor to dim neighboring LEDs
+  idle: [40, 16, 0]  # LED node only: dim marker shown when no detector is connected
 
 # Performance Settings
 performance:
@@ -51,3 +53,20 @@ performance:
 safety:
   min_detection_area: 250  # Minimum bounding box area (pixels² at the camera resolution above)
   edge_margin: 0.1  # Ignore detections within 10% of frame edges
+
+# Detection link (LED node only: mode.role "led_node")
+link:
+  transport: "udp"  # "udp" (development, LAN) or "ble" (in the car; needs BlueZ + pip install bless)
+  udp_host: "0.0.0.0"  # Listen on every network interface
+  udp_port: 5005
+  ble_name: "e-sight"  # Name the Pi advertises over Bluetooth
+  echo: true  # Send each message header back so the sender can measure round-trip delay
+  timeout: 0.5  # Seconds without a valid message before every target LED turns off
+  idle_after: 2.0  # Seconds without a message before the idle marker shows
+  idle_led: 0  # Which LED is the idle marker
+  ttl_ms: 300  # Time-to-live the PC simulator puts in the messages it sends
+
+# Direction-to-LED calibration (LED node only)
+calibration:
+  fov_degrees: 60.0  # Without points: bearings from -fov/2 (LED 0) to +fov/2 (last LED) in a straight line
+  points: []  # Measured from the driver's seat: [[bearing_degrees, led_index], ...], e.g. [[-30, 0], [0, 31], [30, 59]]

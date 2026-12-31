@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "note": "Shared by code/link/protocol.py and the Android app tests. Target fields are raw wire units: [track_id, bearing in 0.1 deg, width in 0.5 deg, confidence 0..255].",
+  "vectors": [
+    {
+      "name": "heartbeat",
+      "description": "Empty scene: nobody in view, sender healthy",
+      "hex": "010000002c01",
+      "decoded": {
+        "seq": 0,
+        "ttl_ms": 300,
+        "flags": 0,
+        "targets": []
+      }
+    },
+    {
+      "name": "one_ahead",
+      "description": "One person straight ahead",
+      "hex": "010001002c0101000004e6",
+      "decoded": {
+        "seq": 1,
+        "ttl_ms": 300,
+        "flags": 0,
+        "targets": [
+          [
+            1,
+            0,
+            4,
+            230
+          ]
+        ]
+      }
+    },
+    {
+      "name": "two_people",
+      "description": "Spec scenario: people at -12.5 and +3.0 degrees",
+      "hex": "010002002c010483ff03c8071e0002b4",
+      "decoded": {
+        "seq": 2,
+        "ttl_ms": 300,
+        "flags": 0,
+        "targets": [
+          [
+            4,
+            -125,
+            3,
+            200
+          ],
+          [
+            7,
+            30,
+            2,
+            180
+          ]
+        ]
+      }
+    },
+    {
+      "name": "extremes",
+      "description": "Bearing limits -180.0 and +180.0, max width and confidence",
+      "hex": "010003002c0100f8f8ffffff08070000",
+      "decoded": {
+        "seq": 3,
+        "ttl_ms": 300,
+        "flags": 0,
+        "targets": [
+          [
+            0,
+            -1800,
+            255,
+            255
+          ],
+          [
+            255,
+            1800,
+            0,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "name": "eight_overflow",
+      "description": "Eight targets, overflow flag set (more were tracked)",
+      "hex": "010104002c0100a2fe04800106ff0481026aff048203ceff04830432000484059600048506fa000486075e010487",
+      "decoded": {
+        "seq": 4,
+        "ttl_ms": 300,
+        "flags": 1,
+        "targets": [
+          [
+            0,
+            -350,
+            4,
+            128
+          ],
+          [
+            1,
+            -250,
+            4,
+            129
+          ],
+          [
+            2,
+            -150,
+            4,
+            130
+          ],
+          [
+            3,
+            -50,
+            4,
+            131
+          ],
+          [
+            4,
+            50,
+            4,
+            132
+          ],
+          [
+            5,
+            150,
+            4,
+            133
+          ],
+          [
+            6,
+            250,
+            4,
+            134
+          ],
+          [
+            7,
+            350,
+            4,
+            135
+          ]
+        ]
+      }
+    },
+    {
+      "name": "degraded_test",
+      "description": "Degraded and test flags, seq about to wrap, ttl 500",
+      "hex": "0106fffff40109d4fe06ff",
+      "decoded": {
+        "seq": 65535,
+        "ttl_ms": 500,
+        "flags": 6,
+        "targets": [
+          [
+            9,
+            -300,
+            6,
+            255
+          ]
+        ]
+      }
+    },
+    {
+      "name": "version_2",
+      "description": "Unknown major version: receiver ignores it and logs once",
+      "hex": "02002a002c01",
+      "error": "VersionError"
+    },
+    {
+      "name": "too_short",
+      "description": "Shorter than the header",
+      "hex": "01000100",
+      "error": "ProtocolError"
+    },
+    {
+      "name": "bad_length",
+      "description": "Header plus 3 stray bytes",
+      "hex": "010001002c01010000",
+      "error": "ProtocolError"
+    },
+    {
+      "name": "nine_targets",
+      "description": "Nine targets is over the limit",
+      "hex": "010001002c01010000000001000000000100000000010000000001000000000100000000010000000001000000000100000000",
+      "error": "ProtocolError"
+    }
+  ]
+}

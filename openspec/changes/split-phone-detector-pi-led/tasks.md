@@ -24,7 +24,7 @@ Go on when: one-way delay is under 40 ms and fewer than 1% of messages are lost.
 - [ ] 2.1 Minimal BLE GATT server on the Pi 3B+ (Python, BlueZ) that echoes and timestamps writes; verify the phone connects and the Pi logs arrivals
 - [ ] 2.2 Phone sends 46-byte messages at 30 Hz with Android Auto on; verify and record delay (round trip / 2) and loss rate
 - [ ] 2.3 Repeat over Wi-Fi UDP for comparison; record which transport works with MK's Android Auto setup (wired or wireless) and fix the choice in design.md D4
-- [ ] 2.4 Freeze the message format: write `code/link/protocol.py` (encode/decode, version check) and `code/link/vectors.json` test vectors, document the bytes in `docs/detection-link.md`; verify every vector round-trips
+- [x] 2.4 Freeze the message format: write `code/link/protocol.py` (encode/decode, version check) and `code/link/vectors.json` test vectors, document the bytes in `docs/detection-link.md`; verify every vector round-trips (written early, 2026-12-31, agreed with the phone test app; revisit only if 2.2 shows a problem)
 
 ## 3. Build the Pi side (LED node)
 
@@ -32,11 +32,11 @@ Delivers: `code/led_node.py` that receives messages, maps direction to an LED, l
 MK tests: plays JAAD clips on the PC and watches them light the real strip on the desk over Wi-Fi; unplugs the PC and sees the strip go dark.
 Go on when: the strip follows the clips and blanks within half a second of the sender stopping.
 
-- [ ] 3.1 Add `link` and `calibration` sections to `config.yaml` and `create_default_config()`; verify `py_compile` and that defaults match
-- [ ] 3.2 Implement the LED node with UDP: direction-to-LED mapping, whole-scene replace, time-to-live expiry and the idle marker; verify each led-hud scenario in this change with `--test`
-- [ ] 3.3 Add the BLE receiver from step 2 as an optional transport; verify `--test` still runs on a PC without BlueZ
-- [ ] 3.4 Add a send mode and a virtual LED node to `code/dev/`; verify a JAAD clip lights the virtual strip on Windows and the real strip over home Wi-Fi
-- [ ] 3.5 Add `mode.role` (`standalone` | `led_node`) to `run.sh` / `e-sight.service`, default `standalone`; update README, SETUP and AGENTS.md
+- [x] 3.1 Add `link` and `calibration` sections to `config.yaml` and `create_default_config()`; verify `py_compile` and that defaults match (also `mode.role` and `colors.idle`; `load_config` now fills missing keys from the defaults, which moved to `esight_config.py`)
+- [x] 3.2 Implement the LED node with UDP: direction-to-LED mapping, whole-scene replace, time-to-live expiry and the idle marker; verify each led-hud scenario in this change with `--test` (`test_led_node.py`, run on Linux x86)
+- [x] 3.3 Add the BLE receiver from step 2 as an optional transport; verify `--test` still runs on a PC without BlueZ (`link/ble.py` with `bless`; not yet run on a Pi with BlueZ)
+- [ ] 3.4 Add a send mode and a virtual LED node to `code/dev/`; verify a JAAD clip lights the virtual strip on Windows and the real strip over home Wi-Fi (code done: `--send`, and `led_node.py --test` is the virtual node; verified on Linux only, waiting for MK's Windows and real-strip run)
+- [x] 3.5 Add `mode.role` (`standalone` | `led_node`) to `run.sh` / `e-sight.service`, default `standalone`; update README, SETUP and AGENTS.md (through `esight.py`)
 - [ ] 3.6 Measure CPU and RAM of the LED node on the real Pi 3B+; record in design.md
 
 ## 4. Build the real phone app

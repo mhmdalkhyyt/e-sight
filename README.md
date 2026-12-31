@@ -72,6 +72,21 @@ Runs the Pi's detection-to-LED logic on a real video and draws the LED strip
 over it. Model, paths and settings come from launch arguments or `ESIGHT_*`
 environment variables. See [code/dev/README.md](code/dev/README.md).
 
+### Phone + Pi: the Pi as LED node (in development)
+
+Detection is moving to the phone; the Pi then only lights the strip from
+small messages it receives (see [docs/detection-link.md](docs/detection-link.md)).
+Set `mode.role: led_node` in `config.yaml`, then `sudo ./run.sh` as usual.
+Without the phone app yet, the PC simulator can feed it:
+
+```bash
+python3 led_node.py --test                          # LED node with a console strip
+python dev/simulate.py drive.mp4 --send 127.0.0.1   # in another terminal
+```
+
+`python3 -m unittest test_led_node -v` checks the message format and the LED
+node's fail-safe rules.
+
 ### Run on Raspberry Pi
 
 ```bash

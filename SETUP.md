@@ -260,6 +260,28 @@ sudo systemctl disable e-sight
 
 ---
 
+### LED Node Mode (phone or PC detects)
+
+With `mode.role: led_node` in `config.yaml`, `run.sh` and the systemd service
+start `led_node.py` instead of `detection.py` (both go through `esight.py`).
+No camera or model is used; the Pi listens for detection-link messages:
+
+```yaml
+mode:
+  role: "led_node"
+link:
+  transport: "udp"   # "ble" in the car: sudo apt install bluez && pip install bless
+  udp_port: 5005
+  timeout: 0.5       # strip goes dark this long after the last message
+  idle_after: 2.0    # then a dim marker on LED link.idle_led
+calibration:
+  fov_degrees: 60.0  # uncalibrated: -30° = LED 0, +30° = LED 59
+  points: []         # or measured [[bearing, led], ...] from the driver's seat
+```
+
+`sudo python3 esight.py --role led_node` tries it once without editing the
+file. The Bluetooth transport has not yet been run on a real Pi.
+
 ## Testing Individual Components
 
 ### Test LED Strip Only
