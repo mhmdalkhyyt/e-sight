@@ -18,8 +18,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelUuid
 import android.os.SystemClock
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.UUID
 
 /**
@@ -35,11 +33,8 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
         val SERVICE: UUID = UUID.fromString("6e5e0000-c1a5-4b2e-9f1d-3a7c2e8d5b10")
         val SCENE: UUID = UUID.fromString("6e5e0001-c1a5-4b2e-9f1d-3a7c2e8d5b10")
         val ECHO: UUID = UUID.fromString("6e5e0002-c1a5-4b2e-9f1d-3a7c2e8d5b10")
+        val STATUS: UUID = UUID.fromString("6e5e0003-c1a5-4b2e-9f1d-3a7c2e8d5b10")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-        const val VERSION = 1
-        const val FLAG_OVERFLOW = 1
-        const val FLAG_DEGRADED = 2
-        const val FLAG_TEST = 4
         const val TTL_MS = 300
         const val LOST_AFTER_MS = 1000L
     }
@@ -130,7 +125,7 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
                     g.requestMtu(247)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     if (ready) disconnects++
-                    ready = false; scene = null
+                    ready = false; scene = null; piStatus = null
                     log("BLE disconnected (status $status), link seq=$seq")
                     g.close()
                     if (gatt === g) gatt = null
@@ -152,38 +147,64 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
             handler.post {
                 val svc = g.getService(SERVICE)
                 val sc = svc?.getCharacteristic(SCENE)
-                val ec = svc?.getCharacteristic(ECHO)
                 if (sc == null) {
                     log("BLE: e-sight service not found, disconnecting")
                     g.disconnect(); return@post
                 }
                 scene = sc
-                if (ec != null) {
-                    g.setCharacteristicNotification(ec, true)
-                    val d = ec.getDescriptor(CCCD)
-                    if (d != null) g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                    else markReady("no echo descriptor, no delay numbers")
-                } else markReady("no echo characteristic, no delay numbers")
+                // Descriptor writes must go one at a time: echo first, then Pi status.
+                pendingSubs.clear()
+                svc.getCharacteristic(ECHO)?.let { pendingSubs.add(it) } ?: log("BLE: no echo characteristic, no delay numbers")
+                svc.getCharacteristic(STATUS)?.let { pendingSubs.add(it) } ?: log("BLE: no Pi status characteristic (spike or old Pi software)")
+                hasStatus = svc.getCharacteristic(STATUS) != null
+                subscribeNext(g)
             }
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
-            handler.post { markReady("echo on") }
+            handler.post {
+                if (status != BluetoothGatt.GATT_SUCCESS) log("BLE: subscribe to ${d.characteristic.uuid} failed ($status)")
+                subscribeNext(g)
+            }
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
-            if (ch.uuid != ECHO || value.size < 4) return
-            val now = SystemClock.elapsedRealtimeNanos()
-            val s = (value[2].toInt() and 0xFF) or ((value[3].toInt() and 0xFF) shl 8)
-            synchronized(lock) {
-                val t = sentAt[s]
-                if (t != 0L) {
-                    sentAt[s] = 0L
-                    echoed++
-                    rtts.add((now - t) / 1e6f)
+            when (ch.uuid) {
+                ECHO -> {
+                    val now = SystemClock.elapsedRealtimeNanos()
+                    val s = Protocol.echoSeq(value)
+                    if (s < 0) return
+                    synchronized(lock) {
+                        val t = sentAt[s]
+                        if (t != 0L) {
+                            sentAt[s] = 0L
+                            echoed++
+                            rtts.add((now - t) / 1e6f)
+                        }
+                    }
+                }
+                STATUS -> Protocol.decodeStatus(value)?.let {
+                    piStatus = it
+                    piStatusAtNs = SystemClock.elapsedRealtimeNanos()
                 }
             }
         }
+    }
+
+    private val pendingSubs = ArrayList<BluetoothGattCharacteristic>()
+    @Volatile var hasStatus = false; private set
+    @Volatile var piStatus: PiStatus? = null; private set
+    @Volatile var piStatusAtNs = 0L; private set
+
+    private fun subscribeNext(g: BluetoothGatt) {
+        while (pendingSubs.isNotEmpty()) {
+            val ch = pendingSubs.removeAt(0)
+            g.setCharacteristicNotification(ch, true)
+            val d = ch.getDescriptor(CCCD) ?: continue
+            if (g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS) return
+            log("BLE: could not subscribe to ${ch.uuid}")
+        }
+        if (!ready) markReady(if (hasStatus) "echo and Pi status on" else "echo on")
     }
 
     private fun markReady(note: String) {
@@ -195,31 +216,18 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
     /** Next sequence number to send; logged so phone and Pi logs can be matched on it. */
     val currentSeq: Int get() = synchronized(lock) { seq }
 
-    /**
-     * Send one v1 message. [targets] are (trackId, bearing in 0.1 deg, width in 0.5 deg, confidence 0..255);
-     * more than 8 are cut and flagged. Returns false if not connected or the stack was busy.
-     */
-    fun send(targets: List<IntArray>, test: Boolean): Boolean {
+    /** Send one v1 scene message. Returns false if not connected or the Bluetooth stack was busy. */
+    fun send(targets: List<WireTarget>, test: Boolean): Boolean {
         val g = gatt ?: return false
         val ch = scene ?: return false
         if (!ready) return false
-        val n = minOf(8, targets.size)
-        var flags = 0
-        if (targets.size > 8) flags = flags or FLAG_OVERFLOW
-        if (test) flags = flags or FLAG_TEST
         val s: Int
         synchronized(lock) { s = seq; seq = (seq + 1) and 0xFFFF }
-        val b = ByteBuffer.allocate(6 + 5 * n).order(ByteOrder.LITTLE_ENDIAN)
-        b.put(VERSION.toByte()); b.put(flags.toByte()); b.putShort(s.toShort()); b.putShort(TTL_MS.toShort())
-        for (i in 0 until n) {
-            val t = targets[i]
-            b.put(t[0].toByte()); b.putShort(t[1].coerceIn(-32768, 32767).toShort())
-            b.put(t[2].coerceIn(0, 255).toByte()); b.put(t[3].coerceIn(0, 255).toByte())
-        }
+        val bytes = Protocol.encodeScene(s, TTL_MS, if (test) Protocol.FLAG_TEST else 0, targets)
         val now = SystemClock.elapsedRealtimeNanos()
         synchronized(lock) { sentAt[s] = now }
         val rc = try {
-            g.writeCharacteristic(ch, b.array(), BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+            g.writeCharacteristic(ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
         } catch (t: Throwable) { -1 }
         synchronized(lock) {
             if (rc == BluetoothStatusCodes.SUCCESS) sent++ else { busy++; sentAt[s] = 0L }

@@ -252,7 +252,7 @@ class ProbeService : LifecycleService() {
                         // Dummy scene: 8 targets sweeping, 46 bytes, test flag set.
                         dummyPhase = (dummyPhase + 1) % 600
                         val targets = (0 until 8).map { i ->
-                            intArrayOf(i + 1, ((dummyPhase - 300) + i * 40).coerceIn(-350, 350), 6, 200)
+                            WireTarget(i + 1, ((dummyPhase - 300) + i * 40).coerceIn(-350, 350), 6, 200)
                         }
                         link.send(targets, test = true)
                     } else {
@@ -263,7 +263,7 @@ class ProbeService : LifecycleService() {
                             .mapIndexed { i, b ->
                                 val cxN = ((b.x1 + b.x2) / 2 - d.contentX0) / d.contentW - 0.5f
                                 val wDeg = (b.x2 - b.x1) / d.contentW * ASSUMED_HFOV_DEG
-                                intArrayOf(i + 1, (cxN * ASSUMED_HFOV_DEG * 10).roundToInt(), (wDeg * 2).roundToInt(), (b.conf * 255).roundToInt())
+                                WireTarget(i + 1, (cxN * ASSUMED_HFOV_DEG * 10).roundToInt(), (wDeg * 2).roundToInt(), (b.conf * 255).roundToInt())
                             }
                         link.send(targets, test = false)
                     }
@@ -289,6 +289,7 @@ class ProbeService : LifecycleService() {
     }
 
     private var lastTickNs = 0L
+    private var lastSent = 0L
 
     private fun doTick() {
         val now = SystemClock.elapsedRealtimeNanos()
@@ -323,7 +324,15 @@ class ProbeService : LifecycleService() {
         val headroom = try { power.getThermalHeadroom(10) } catch (_: Throwable) { Float.NaN }
 
         val logNow = ticks % 10 == 0
-        val bs = ble?.snapshot(resetWindow = logNow) ?: BleStats()
+        val link = ble
+        val bs = link?.snapshot(resetWindow = logNow) ?: BleStats()
+        val sendRate = ((bs.sent - lastSent) / dt).toFloat().coerceAtLeast(0f)
+        lastSent = bs.sent
+        val pi = link?.piStatus
+        val piAge = if (pi == null) -1L else (now - link.piStatusAtNs) / 1_000_000L
+        if (pi != null && (pi.underVoltageNow || pi.stripError) && ticks % 10 == 0) {
+            log.event("Pi reports: undervoltage ${pi.underVoltageNow} strip error ${pi.stripError} throttled ${pi.throttledNow} cpu ${pi.cpuTempC} C")
+        }
         ble?.let { if (ticks % 30 == 0) log.event("link seq=${it.currentSeq} sent=${bs.sent} echoed=${bs.echoed} lost=${bs.lost} state=${bs.state}") }
         val d = detector
         val stats: ProbeStats
@@ -354,6 +363,11 @@ class ProbeService : LifecycleService() {
                 carMode = car,
                 uptimeS = (now - startedNs) / 1_000_000_000L,
                 ble = bs,
+                bleSendRate = sendRate,
+                bleSeq = link?.currentSeq ?: 0,
+                piHasStatus = link?.hasStatus ?: false,
+                pi = pi,
+                piAgeMs = piAge,
                 logFile = log.csv.name,
             )
             nFrames = 0; sumPre = 0.0; sumInf = 0.0; sumPost = 0.0; sumDelay = 0.0

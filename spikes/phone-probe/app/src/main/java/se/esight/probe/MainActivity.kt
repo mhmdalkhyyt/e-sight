@@ -144,9 +144,13 @@ class MainActivity : ComponentActivity() {
                 catch (t: Throwable) { Toast.makeText(this@MainActivity, "Dump failed: ${t.message}", Toast.LENGTH_LONG).show() }
             }
         }
+        val debugBtn = Button(this).apply {
+            text = "Debug screen (phone, link, Pi)"
+            setOnClickListener { startActivity(Intent(this@MainActivity, DebugActivity::class.java)) }
+        }
         statsText = TextView(this).apply { setTextColor(Color.WHITE); typeface = Typeface.MONOSPACE; textSize = 11f }
 
-        for (v in listOf<View>(startBtn, sourceBtn, pickBtn, modelBtn, backendBtn, maxSpeedBox, bleBox, bleRealBox, dumpBtn, statsText)) {
+        for (v in listOf<View>(startBtn, sourceBtn, pickBtn, modelBtn, backendBtn, maxSpeedBox, bleBox, bleRealBox, debugBtn, dumpBtn, statsText)) {
             panel.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         setContentView(root)

@@ -15,6 +15,7 @@ It is not the product. It will be replaced by the real phone app (task group 6).
 - Keeps running in a foreground service when the screen is off or Android Auto is in front (notification with a *Stop* button).
 - Optional **Bluetooth link test**: sends detection-link v1 messages (dummy 8 targets, or the real detections) 30 times a second to the Pi; the Pi echoes each header back and the app measures round trip, lost messages and disconnects. Wire format and UUIDs: `docs/detection-link.md` (PR #13).
 - Logs to `Android/data/se.esight.probe/files/logs/`: a CSV row every 10 s and an events file. Times are UTC (`2026-12-31T21:58:03.412Z`), like the Pi's logs; BLE lines carry `link seq=` so both logs can be matched even if the Pi's clock is wrong.
+- **Debug screen** (button on the main screen): the whole system on one page, each line marked OK / WARN / BAD. PHONE: detection FPS, ms per stage, delay, stalls, heat, battery, screen and Android Auto. LINK: Bluetooth state, send rate, lost messages, round trip, disconnects. PI: what the Pi reports once a second on the status characteristic `6e5e0003` (link seen, receive rate, lost/invalid counts, CPU temperature, undervoltage and throttling, LED strip error, which LEDs are lit). It makes sense with no Pi too: those sections just say "off" or "not connected".
 - **Crash-safe:** a Kotlin crash is written to `crash_*.txt` before the app dies; on the next start Android's record of why the app ended (native crash in the model runtime, ANR, killed for memory or battery) goes to `exit_reasons.txt`, with the native tombstone when Android keeps one. **Share log dump** zips everything (plus the app's logcat) as `esight-logs-phone-<UTC>.zip`.
 
 ## Install
@@ -57,13 +58,13 @@ python3 ble_echo.py            # leave running; Ctrl+C to stop
 python3 ble_echo.py dump       # afterwards: esight-logs-<host>-<UTC>.tar.gz
 ```
 
-On the phone tick *Bluetooth link test* (leave *send real detections* off for the timing test) and *START*. The panel shows `BLE connected`, round trip and lost counts. Run 30 minutes, ideally in the car with Android Auto on; then do the log dumps on both sides.
+On the phone tick *Bluetooth link test* (leave *send real detections* off for the timing test) and *START*. The panel shows `BLE connected`, round trip and lost counts; the debug screen also shows the Pi's CPU temperature and undervoltage. Run 30 minutes, ideally in the car with Android Auto on; then do the log dumps on both sides.
 
 **Pass:** round trip p95 at most 60 ms (one way about half), lost under 1 %, no disconnects, or each reconnect within 3 s.
 
 ## What was not verified
 
-Built and signed in CI; it has **not** run on a real phone yet. In particular unverified: that the QNN NPU delegate accepts this model on the S23+ (fallback to GPU/CPU is automatic), camera frame colours and orientation, the camera-to-result delay (the camera timestamp's clock is guessed), and the BLE path end to end (the Pi script was only tested for its message logic, not with BlueZ).
+Built and signed (here and in CI) and the wire format checked against the Pi thread's shared test vectors (`app/src/test`, `./gradlew testReleaseUnitTest`); it has **not** run on a real phone yet. In particular unverified: that the QNN NPU delegate accepts this model on the S23+ (fallback to GPU/CPU is automatic), camera frame colours and orientation, the camera-to-result delay (the camera timestamp's clock is guessed), and the BLE path end to end (the Pi script was only tested for its message logic, not with BlueZ).
 
 ## Build
 

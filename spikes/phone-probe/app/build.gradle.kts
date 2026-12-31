@@ -11,8 +11,8 @@ android {
         applicationId = "se.esight.probe"
         minSdk = 33
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-spike"
+        versionCode = 2
+        versionName = "0.2-spike"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -71,4 +71,9 @@ dependencies {
     implementation("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
     implementation("com.qualcomm.qti:qnn-litert-delegate:2.53.0")
     implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
 }

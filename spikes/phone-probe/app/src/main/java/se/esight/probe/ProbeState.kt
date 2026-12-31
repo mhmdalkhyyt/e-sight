@@ -59,6 +59,11 @@ data class ProbeStats(
     val carMode: Boolean = false,
     val uptimeS: Long = 0,
     val ble: BleStats = BleStats(),
+    val bleSendRate: Float = 0f,
+    val bleSeq: Int = 0,
+    val piHasStatus: Boolean = false,
+    val pi: PiStatus? = null,
+    val piAgeMs: Long = -1,
     val logFile: String = "",
 )
 
