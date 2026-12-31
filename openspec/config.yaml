@@ -1,0 +1,49 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Primary target is a Raspberry Pi 3B+ (1 GB RAM, 4x Cortex-A53, 32/64-bit Pi OS). Every design must
+  state its expected CPU, RAM and FPS cost on that board; prefer the lighter option.
+  The system is a driver aid: LED output must fail safe (strip off or clearly idle, never stuck showing a
+  stale pedestrian), and missing a pedestrian is worse than a false alarm.
+  Everything must also run on a development PC without Pi hardware (simulated LEDs, video file input).
+  The owner develops on Windows; scripts and docs should not assume bash only.
+  A rewrite (new architecture, possibly Rust) is under evaluation and not decided; proposals that move in
+  that direction must say so explicitly and list what stays compatible.
+
+rules:
+  design:
+    - Include a short "Performance on Pi 3B+" section with estimated or measured numbers and how they were obtained.
+  tasks:
+    - Include a task to verify on real Pi hardware, or state that it was not possible.
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
