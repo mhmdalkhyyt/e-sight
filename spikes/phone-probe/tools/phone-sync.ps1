@@ -1,0 +1,114 @@
+<#
+  E-sight phone sync (Windows). Double-click phone-sync.cmd with the phone plugged in by USB.
+
+  1. Puts the newest esight-probe*.apk from this folder on the phone:
+     - with USB debugging on (adb from .\platform-tools or PATH): installs it directly;
+     - otherwise copies it to the phone's Download folder; then on the phone open
+       My Files > Downloads and tap the APK.
+  2. Copies new log dumps from the phone's Download\E-sight folder to .\logs here.
+
+  Phone: unlocked, USB mode "File transfer" (pull down the notification shade to change it).
+  Optional: -PhoneName "S23" to pick one phone when several are connected.
+#>
+param([string]$PhoneName = "")
+$ErrorActionPreference = "Stop"
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+function Find-Child($folder, [string]$name) {
+    foreach ($i in $folder.Items()) { if ($i.Name -eq $name) { return $i } }
+    return $null
+}
+
+function Wait-PhoneFile($folder, [string]$name, [long]$size, [int]$seconds) {
+    for ($t = 0; $t -lt $seconds; $t++) {
+        $it = Find-Child $folder $name
+        if ($it) {
+            $s = $it.ExtendedProperty("Size")
+            if (-not $s -or [long]$s -ge $size) { return $true }
+        }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+
+$apk = Get-ChildItem -Path $here -Filter "esight-probe*.apk" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($apk) { Write-Host "Newest app build here: $($apk.Name)" } else { Write-Host "No esight-probe*.apk in $here" }
+
+# --- 1a. adb, if available and USB debugging is allowed ----------------------------------
+$installed = $false
+$adbPath = Join-Path $here "platform-tools\adb.exe"
+if (-not (Test-Path $adbPath)) {
+    $cmd = Get-Command adb -ErrorAction SilentlyContinue
+    $adbPath = if ($cmd) { $cmd.Source } else { $null }
+}
+if ($apk -and $adbPath) {
+    $lines = (& $adbPath devices) -split "`r?`n"
+    if ($lines | Where-Object { $_ -match "`tunauthorized" }) {
+        Write-Host "The phone asks 'Allow USB debugging?': tap Allow (tick 'Always allow'), then run this again."
+        Write-Host "Copying the file instead for now."
+    } elseif ($lines | Where-Object { $_ -match "`tdevice\s*$" }) {
+        Write-Host "USB debugging is on: installing $($apk.Name) on the phone ..."
+        & $adbPath install -r "$($apk.FullName)"
+        if ($LASTEXITCODE -eq 0) { $installed = $true; Write-Host "Installed. Open E-sight probe on the phone." }
+        else { Write-Host "adb install failed, copying the file instead." }
+    } else {
+        Write-Host "USB debugging is off or not allowed (fine): copying the file instead."
+    }
+}
+
+# --- Find the phone's Internal storage through Windows (MTP) --------------------------------
+$shell = New-Object -ComObject Shell.Application
+$thisPc = $shell.Namespace(17)   # "This PC"
+$storage = $null
+foreach ($dev in $thisPc.Items()) {
+    if ($PhoneName -and $dev.Name -notlike "*$PhoneName*") { continue }
+    $f = $null
+    try { $f = $dev.GetFolder } catch { continue }
+    if ($null -eq $f) { continue }
+    $s = Find-Child $f "Internal storage"
+    if ($s) { $storage = $s.GetFolder; Write-Host "Phone found: $($dev.Name)"; break }
+}
+if (-not $storage) {
+    Write-Host ""
+    Write-Host "Phone not found. Plug it in, unlock it, and set USB to 'File transfer', then run this again."
+    exit 1
+}
+$downloadItem = Find-Child $storage "Download"
+if (-not $downloadItem) { Write-Host "No Download folder on the phone?"; exit 1 }
+$download = $downloadItem.GetFolder
+
+# --- 1b. copy the APK to Download ---------------------------------------------------------
+if ($apk -and -not $installed) {
+    if (Find-Child $download $apk.Name) {
+        Write-Host "$($apk.Name) is already in the phone's Download folder."
+    } else {
+        Write-Host "Copying $($apk.Name) to the phone's Download folder (about 76 MB) ..."
+        $download.CopyHere($apk.FullName)
+        if (Wait-PhoneFile $download $apk.Name $apk.Length 180) {
+            Write-Host "Done. On the phone: My Files > Downloads > $($apk.Name) > Install (update)."
+        } else {
+            Write-Host "Copy did not finish within 3 minutes; check the phone's Download folder."
+        }
+    }
+}
+
+# --- 2. log dumps back to the PC ----------------------------------------------------------
+$logsDir = Join-Path $here "logs"
+New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
+$esightItem = Find-Child $download "E-sight"
+if (-not $esightItem) {
+    Write-Host "No log dumps on the phone yet (Download\E-sight does not exist)."
+} else {
+    $dest = $shell.Namespace($logsDir)
+    $n = 0
+    foreach ($z in $esightItem.GetFolder.Items()) {
+        if ($z.Name -notlike "esight-logs-*") { continue }
+        $target = Join-Path $logsDir $z.Name
+        if (Test-Path $target) { continue }
+        $dest.CopyHere($z)
+        for ($t = 0; $t -lt 120 -and -not (Test-Path $target); $t++) { Start-Sleep -Seconds 1 }
+        $n++
+        Write-Host "Copied log dump $($z.Name)"
+    }
+    Write-Host "$n new log dump(s) copied to $logsDir"
+}
