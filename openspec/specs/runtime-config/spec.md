@@ -1,7 +1,7 @@
 # runtime-config Specification
 
 ## Purpose
-How the detector is configured, started and run on the Raspberry Pi and on a development PC. Describes `code/config.yaml`, the argument handling in `code/detection.py`, and the scripts `install.sh`, `test.sh`, `run.sh` and `e-sight.service` on master (gen2).
+How the detector is configured, started and run on the Raspberry Pi and on a development PC. Describes `code/config.yaml`, the argument handling in `code/detection.py`, and the scripts `install.sh`, `test.sh`, `run.sh` and `e-sight.service` on master.
 
 ## Requirements
 
@@ -32,3 +32,10 @@ The repository SHALL ship a systemd unit that runs `detection.py` as root from `
 #### Scenario: Detector crashes
 - **WHEN** the service process exits with an error
 - **THEN** systemd starts it again after 10 seconds
+
+### Requirement: Lightweight Pi dependencies
+The Pi install SHALL NOT need PyTorch: `requirements.txt` lists only numpy, `opencv-python-headless` and PyYAML, the ncnn runtime is installed with `pip install --no-deps` so it does not pull in GUI OpenCV, and the default model `yolo11n_320_ncnn_model` ships in the repository. PyTorch and Ultralytics SHALL live only in `requirements-ultralytics.txt` and `requirements-dev.txt`.
+
+#### Scenario: Fresh Pi install
+- **WHEN** `install.sh` runs on a Pi
+- **THEN** it installs `requirements.txt` and ncnn without dependencies, and no PyTorch package is installed
