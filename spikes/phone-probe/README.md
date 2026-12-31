@@ -68,8 +68,15 @@ On the phone tick *Bluetooth link test* (leave *send real detections* off for th
 
 ## What was not verified
 
-Built and signed (here and in CI) and the wire format checked against the Pi thread's shared test vectors (`app/src/test`, `./gradlew testReleaseUnitTest`); it has **not** run on a real phone yet. In particular unverified: that the QNN NPU delegate accepts this model on the S23+ (fallback to GPU/CPU is automatic), camera frame colours and orientation, the camera-to-result delay (the camera timestamp's clock is guessed), and the BLE path end to end (the Pi script was only tested for its message logic, not with BlueZ).
+Built and signed (here and in CI), unit tests pass (`./gradlew testReleaseUnitTest`: wire format against the Pi thread's vectors, trace number/string format, Paparazzi screenshots). MK confirmed on 2026-12-31 that the app installs, runs and detects on the S23+ with a video file. Still unverified: FPS/NPU/heat numbers (no log dump received yet), whether the NPU delegate is actually used or it fell back, the camera-to-result delay (camera timestamp clock is guessed), the hour-long drive with wireless Android Auto (Test 2), the Bluetooth path end to end with the Pi (Test 3; the Pi script was only tested for its message logic), and everything new in v0.7 (trace file, "Something's wrong here" reports via MediaStore and PixelCopy, radio state, phone-sync copying report folders) has not run on the phone.
 
 ## Build
 
-CI (`.github/workflows/phone-probe.yml`) exports the models with `tools/export_models.py` and builds `assembleRelease`. Locally: Android SDK 35, JDK 17, run the export script, then `./gradlew assembleRelease`. The models are not committed.
+CI (`.github/workflows/phone-probe.yml`, on every push touching `spikes/phone-probe/**`) exports the models with `tools/export_models.py`, builds `assembleRelease` and replaces the private pre-release `phone-probe-latest` with `esight-probe.apk`. `phone-sync.cmd` on the PC downloads that release with the PC's GitHub sign-in, installs it by adb (USB debugging) or copies it to the phone's Download folder, and copies log dumps and report folders back.
+
+Locally: Android SDK 35 (build-tools 34), JDK 17.
+1. Models (not committed): `python3 -m venv v && . v/bin/activate && pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r tools/requirements-export.txt && python tools/export_models.py`. It exports YOLO11n at 640 and 320 with ultralytics `format=litert` into `app/src/main/assets/` (input NCHW [1,3,S,S] float, output [1,84,N], boxes 0..1).
+2. `./gradlew testReleaseUnitTest assembleRelease` -> `app/build/outputs/apk/release/app-release.apk`, signed with the committed throw-away key `app/spike-test.keystore` so every build installs over the previous one. Bump `versionCode` in `app/build.gradle.kts` for each release.
+3. `./gradlew recordPaparazziRelease` renders the screens to `app/src/test/snapshots/` (not committed).
+
+If `repo.maven.apache.org` answers 429, a Gradle init script that maps it to `repo1.maven.org` helps. The shared Kotlin decision module (thread "Build the shared PC and phone loop", branch `claude/project-thread-m9vq21`) is planned to replace the detection post-processing and LED estimate; it will be merged into this app with versionCode 8.
