@@ -25,8 +25,10 @@ class LEDDisplay:
     the strip always shows the current scene instead of replaying a backlog.
     """
 
-    def __init__(self, strip, config: dict, max_failures: int = 3, refresh_interval: float = 0.02):
+    def __init__(self, strip, config: dict, max_failures: int = 3, refresh_interval: float = 0.02,
+                 clock=time.monotonic):
         self.strip = strip
+        self.clock = clock  # The dev simulator passes video time here
         self.led_count = config['led']['count']
         self.duration = config['led']['duration']
         self.target_color = Color(*config['colors']['target'])
@@ -40,6 +42,8 @@ class LEDDisplay:
         self._stop = Event()
         self._thread = Thread(target=self._run, daemon=True)
         self._error = None
+        self._shown = None
+        self._failures = 0
 
     def start(self):
         """Start the render thread"""
@@ -58,7 +62,7 @@ class LEDDisplay:
         if self._error:
             raise self._error
 
-        until = time.monotonic() + self.duration
+        until = self.clock() + self.duration
         with self._lock:
             for idx in led_indices:
                 if 0 <= idx < self.led_count:
@@ -92,27 +96,38 @@ class LEDDisplay:
             self.strip.setPixelColor(i, pixels.get(i, off))
         self.strip.show()
 
+    def refresh(self):
+        """
+        Turn off expired LEDs and write the strip if anything changed.
+
+        The render thread calls this every refresh_interval. The dev
+        simulator calls it directly once per video frame instead of start().
+
+        Returns:
+            False once the strip has failed max_failures times in a row
+        """
+        now = self.clock()
+        with self._lock:
+            self._expiry = {i: t for i, t in self._expiry.items() if t > now}
+            lit = set(self._expiry)
+
+        if lit != self._shown:
+            try:
+                self._render(self._frame(lit))
+                self._shown = lit
+                self._failures = 0
+            except Exception as e:
+                self._failures += 1
+                print(f"\n❌ LED update failed ({self._failures}/{self.max_failures}): {e}",
+                      file=sys.stderr)
+                if self._failures >= self.max_failures:
+                    self._error = LEDError(
+                        f"LED strip failed {self._failures} times in a row: {e}")
+                    return False
+        return True
+
     def _run(self):
-        shown = None
-        failures = 0
-
         while not self._stop.is_set():
-            now = time.monotonic()
-            with self._lock:
-                self._expiry = {i: t for i, t in self._expiry.items() if t > now}
-                lit = set(self._expiry)
-
-            if lit != shown:
-                try:
-                    self._render(self._frame(lit))
-                    shown = lit
-                    failures = 0
-                except Exception as e:
-                    failures += 1
-                    print(f"\n❌ LED update failed ({failures}/{self.max_failures}): {e}",
-                          file=sys.stderr)
-                    if failures >= self.max_failures:
-                        self._error = LEDError(f"LED strip failed {failures} times in a row: {e}")
-                        return
-
+            if not self.refresh():
+                return
             self._stop.wait(self.refresh_interval)

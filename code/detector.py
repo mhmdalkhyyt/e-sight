@@ -26,7 +26,7 @@ def create_detector(config: dict):
     if backend == 'ncnn':
         return NCNNDetector(**kwargs)
     if backend == 'ultralytics':
-        return UltralyticsDetector(**kwargs)
+        return UltralyticsDetector(**kwargs, device=det.get('device'))
     raise ValueError(f"Unknown detection backend: {backend} (use 'ncnn' or 'ultralytics')")
 
 
@@ -114,7 +114,8 @@ class UltralyticsDetector:
     NCNNDetector.
     """
 
-    def __init__(self, model_path: str, imgsz: int, conf: float, classes, threads: int = 3):
+    def __init__(self, model_path: str, imgsz: int, conf: float, classes, threads: int = 3,
+                 device=None):
         import torch
         from ultralytics import YOLO
 
@@ -123,10 +124,11 @@ class UltralyticsDetector:
         self.imgsz = imgsz
         self.conf = conf
         self.classes = list(classes)
+        self.device = device  # e.g. "cpu", "0" or "cuda:0"; None lets Ultralytics choose
 
     def detect(self, frame):
-        boxes = self.model(frame, imgsz=self.imgsz, conf=self.conf,
-                           classes=self.classes, verbose=False)[0].boxes
+        boxes = self.model(frame, imgsz=self.imgsz, conf=self.conf, classes=self.classes,
+                           device=self.device, verbose=False)[0].boxes
         return [(*xyxy, c) for xyxy, c in zip(boxes.xyxy.tolist(), boxes.conf.tolist())]
 
 

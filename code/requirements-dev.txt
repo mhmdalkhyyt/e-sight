@@ -1,0 +1,14 @@
+# PC-only: dev simulator (dev/simulate.py). Never install this on the Pi.
+# Uses the GUI build of OpenCV for the preview window, so use a separate
+# virtual environment from the Pi's requirements.txt (opencv-python-headless).
+numpy>=1.24.0
+opencv-python>=4.8.0
+PyYAML>=6.0
+
+# Runs the Pi's NCNN model as-is
+ncnn>=1.0.20240410
+
+# Optional: other model formats (.pt, .onnx, ...) and GPU via
+# --backend ultralytics. Pulls in PyTorch. For a CUDA build on Windows, first
+# install torch from https://pytorch.org/get-started/locally/
+ultralytics>=8.3.0

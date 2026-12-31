@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Dev simulator for PCs (`code/dev/simulate.py`): plays a video through the Pi's detection, safety filters, LED mapping and LED timing, and draws the LED strip as a HUD over the video, with boxes showing which LED each person lights or why they were filtered. Settings come from launch arguments, `ESIGHT_*` environment variables or `code/dev/.env`. `--detect-fps` emulates the Pi's detection rate and latency. Launchers `dev/dev.ps1` (Windows) and `dev/dev.sh`; PC-only dependencies in `requirements-dev.txt`.
+
 ### Changed
 - Default model is now YOLO11n exported to NCNN at 320x320 (`code/yolo11n_320_ncnn_model`), about 4x less compute per frame than the 640x640 TorchScript model, and the fastest format on Raspberry Pi. New `detection.imgsz` setting.
 - Camera defaults lowered to 320x240 at 10 fps, and `safety.min_detection_area` scaled down to 250 to match.
@@ -11,6 +14,7 @@
 - `requirements.txt` uses `opencv-python-headless`; `install.sh` no longer installs GTK, codec and OpenCV development packages. Install ncnn with `pip install --no-deps ncnn` (its declared dependencies pull in the GUI OpenCV build).
 - New `detection.threads` setting (default 3) leaves one CPU core free for the camera, LEDs and the OS.
 - LED strip rendering moved to `code/led_display.py`. The detection loop now publishes each frame's positions and the strip shows the current scene; previously every detection was queued and held for `led.duration`, so the strip fell further behind the camera whenever people were in view.
+- `detection.py` exposes `map_detections_to_leds()` and `rejection_reason()`, and `LEDDisplay` takes a clock and has a public `refresh()`, so the simulator reuses the Pi logic instead of copying it. Ultralytics backend accepts `detection.device`.
 - LED errors are always reported. After 3 consecutive failed updates detection stops and exits with status 1 (previously errors were only printed in debug mode).
 
 ## [2.0.0] - 2024-12-09
