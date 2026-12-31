@@ -96,7 +96,7 @@ This repo uses [OpenSpec](https://openspec.dev) 2.x. Specs live in `openspec/spe
 
 ## Work in flight (as of 2026-12-31)
 
-No open pull requests. The LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-free ncnn runtime (#7) and PC dev simulator (#8) merged into master on 2026-12-31; #4 (Docker) and #5 (old detection fix) were closed as obsolete.
+No open code pull requests. The LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-free ncnn runtime (#7) and PC dev simulator (#8) merged into master on 2026-12-31; #4 (Docker) and #5 (old detection fix) were closed as obsolete.
 
 - None of the merged speed work has been measured on a real Pi 3B+ yet. Measure FPS and memory there before further performance or architecture work.
 - A new architecture and a possible Rust rewrite are being evaluated, not decided.
