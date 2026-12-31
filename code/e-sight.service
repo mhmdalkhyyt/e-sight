@@ -1,12 +1,12 @@
 [Unit]
-Description=E-sight Human Detection System
-After=network.target
+Description=E-sight LED node (lights the HUD strip from the phone's detections)
+After=network.target bluetooth.target
 
 [Service]
 Type=simple
 User=root
 WorkingDirectory=/home/pi/e-sight/code
-ExecStart=/home/pi/e-sight/code/venv/bin/python3 /home/pi/e-sight/code/detection.py
+ExecStart=/home/pi/e-sight/code/venv/bin/python3 /home/pi/e-sight/code/esight.py
 Restart=on-failure
 RestartSec=10s
 StandardOutput=journal

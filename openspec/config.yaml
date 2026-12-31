@@ -8,14 +8,20 @@ context: |
   stale pedestrian), and missing a pedestrian is worse than a false alarm.
   Everything must also run on a development PC without Pi hardware (simulated LEDs, video file input).
   The owner develops on Windows; scripts and docs should not assume bash only.
-  A rewrite (new architecture, possibly Rust) is under evaluation and not decided; proposals that move in
-  that direction must say so explicitly and list what stays compatible.
+  Architecture (decided 2026-12-31): the phone (Samsung S23+, Kotlin app) runs camera + detection and sends
+  bearings over BLE; the Pi only runs the LED node. The phone app is also the simulator (it plays video clips);
+  the PC only gets a windowless test runner over the shared Kotlin decision code. A Rust rewrite is ruled out.
+  The old all-on-Pi design and why it was dropped: docs/HISTORY.md.
+  Every feature must be designed for debugging through logs (owner's standing rule): phone and car tests are
+  often only understood afterwards from the logs.
 
 rules:
   design:
     - Include a short "Performance on Pi 3B+" section with estimated or measured numbers and how they were obtained.
+    - Include a short "Debug logging" section - what the feature logs (inputs, decisions, reasons), at what rate, how it lines up across phone and Pi, how it reaches the shareable log dumps, and how a failure would be found from the logs.
   tasks:
     - Include a task to verify on real Pi hardware, or state that it was not possible.
+    - Include a task to check that the feature's log lines appear in a log dump and explain a test run.
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.

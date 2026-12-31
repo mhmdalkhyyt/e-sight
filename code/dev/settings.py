@@ -7,7 +7,10 @@ Every setting can come from four places. The first one that sets it wins:
   1. Launch arguments      python dev/simulate.py --model yolo11n.pt
   2. Environment variables ESIGHT_MODEL=yolo11n.pt
   3. A .env file           dev/.env (or --env-file / ESIGHT_ENV_FILE)
-  4. config.yaml           the same file the Pi uses
+  4. config.yaml           the same file the Pi uses (LED, colours, link,
+                           calibration), plus SIM_DEFAULTS below for the
+                           camera, detection and safety settings that the
+                           Pi no longer has
 
 Relative paths are resolved against the code/ folder, so the simulator
 works from any working directory.
@@ -20,8 +23,29 @@ from pathlib import Path
 
 import yaml
 
+from esight_config import create_default_config, fill_defaults
+
 CODE_DIR = Path(__file__).resolve().parent.parent
 DEV_DIR = Path(__file__).resolve().parent
+
+# Settings of the old all-on-Pi detector. They left config.yaml when the Pi
+# became an LED node; the Python simulator still needs them. A config.yaml
+# that still has these sections overrides them.
+SIM_DEFAULTS = {
+    'camera': {'width': 320, 'height': 240},  # --pi-res shrinks frames to this, like the old Pi camera
+    'detection': {
+        'backend': 'ncnn',
+        'model_path': 'dev/yolo11n_320_ncnn_model',  # relative to code/
+        'imgsz': 320,
+        'threads': 3,
+        'confidence_threshold': 0.5,
+        'target_classes': [0],  # 0 = person in COCO
+    },
+    'safety': {
+        'min_detection_area': 250,  # pixels² at camera.width x camera.height
+        'edge_margin': 0.1,  # ignore boxes within 10% of the frame edges
+    },
+}
 
 TRUE = {'1', 'true', 'yes', 'on'}
 FALSE = {'0', 'false', 'no', 'off'}
@@ -39,7 +63,7 @@ def _bool(value) -> bool:
 
 
 # name -> (env var, type, default, help). The CLI flag is --name with _ -> -.
-# Defaults of None mean "use config.yaml".
+# Defaults of None mean "use config.yaml / SIM_DEFAULTS".
 SETTINGS = {
     'video':       ('ESIGHT_VIDEO', str, None, "Video file to play, or a webcam index such as 0"),
     'config':      ('ESIGHT_CONFIG', str, 'config.yaml', "config.yaml to start from"),
@@ -62,6 +86,10 @@ SETTINGS = {
     'hud':         ('ESIGHT_HUD', str, 'bottom', "Where to draw the LED strip: bottom or top"),
     'boxes':       ('ESIGHT_BOXES', _bool, True, "Draw detection boxes and edge margins"),
     'debug':       ('ESIGHT_DEBUG', _bool, False, "Print every detection"),
+    'send':        ('ESIGHT_SEND', str, None,
+                    "Also send each frame's detections as detection-link messages over UDP "
+                    "to an LED node: host or host:port (e.g. 192.168.1.20, or 127.0.0.1 "
+                    "for led_node.py on this PC)"),
 }
 
 
@@ -176,10 +204,11 @@ def load_settings(argv=None):
     if s['headless'] and not s['output']:
         raise SystemExit("--headless needs --output, or nothing would be shown or saved")
 
-    # Start from the same config.yaml the Pi uses
+    # Start from the same config.yaml the Pi uses, plus the detection settings it no longer has
     s['config'] = _resolve_path(s['config'])
     with open(s['config'], 'r', encoding='utf-8') as f:
-        config = copy.deepcopy(yaml.safe_load(f))
+        config = fill_defaults(copy.deepcopy(yaml.safe_load(f)) or {}, create_default_config())
+    config = fill_defaults(config, copy.deepcopy(SIM_DEFAULTS))
 
     det = config['detection']
     if s['model']:
