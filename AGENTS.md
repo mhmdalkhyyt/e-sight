@@ -92,4 +92,5 @@ Open draft PRs, stacked, none tested on a real Pi yet. If one merges, update thi
 - #6 NCNN 320 px model and newest-frame camera reader. Stacked on #3.
 - #7 ncnn runtime without PyTorch on the Pi. Stacked on #6.
 - #8 PC dev simulator in `code/dev/` (video in, drawn LED HUD overlay, model on the PC). Stacked on #7.
+- OpenSpec change `split-phone-detector-pi-led` (proposal only, not implemented): phone app detects and sends bearings over BLE, Pi becomes an LED node. Spikes on the phone and the BLE link come first.
 - #4 (Docker on 3B+) and #5 (old detection fix) are probably obsolete: Docker is deprecated and gen2 already fixed the detection bugs.
