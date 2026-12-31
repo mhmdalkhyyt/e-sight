@@ -14,6 +14,7 @@ from pathlib import Path
 from camera import LatestFrameCamera
 from detector import create_detector, draw_detections
 from esight_config import load_config, create_default_config  # noqa: F401 (re-exported)
+from esight_log import add_health, setup_logging
 from led_display import LEDDisplay, LEDError, create_strip
 
 
@@ -125,6 +126,7 @@ def main():
     
     test_mode = config['mode']['test']
     debug_mode = config['mode']['debug']
+    log_folder = setup_logging(config, 'detection')
     
     print("=" * 80)
     print("🚗 E-sight Human Detection System")
@@ -133,6 +135,8 @@ def main():
     print(f"Debug: {'ON' if debug_mode else 'OFF'}")
     print(f"Camera source: {config['camera']['source']}")
     print(f"Model: {config['detection']['model_path']}")
+    if log_folder:
+        print(f"Log: {log_folder} (collect with: python3 logdump.py)")
     print("=" * 80)
     
     # Initialize LED controller
@@ -174,6 +178,7 @@ def main():
     
     # FPS counter
     fps_counter = FPSCounter()
+    add_health(lambda: f"fps={fps_counter.fps:.1f} frames={frame_count}")
     frame_count = 0
     frame_skip = config['performance']['frame_skip']
     exit_code = 0

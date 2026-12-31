@@ -24,13 +24,16 @@ code/
   led_node.py            LED node mode: detection-link messages in -> BearingMapper -> LEDDisplay.show_scene, link watchdog
   link/                  detection link: protocol.py (v1 encode/decode, BLE UUIDs), vectors.json (shared test vectors),
                          udp.py (receiver with echo, sender), ble.py (optional `bless` GATT server, untested on a Pi)
+  esight_log.py          setup_logging(): rotating size-capped log in code/logs/ (stdout/stderr copied), crash + segfault capture,
+                         fsync <= 1 s, health line (temp, undervoltage, memory, add_health sources), SIGTERM -> clean exit
+  logdump.py             `python3 logdump.py` bundles logs, config, journal, dmesg, throttling into esight-logs-<host>-<UTC>.tar.gz
   test_led_node.py       unittest checks for the link and LED node scenarios: `python3 -m unittest test_led_node -v`
   detector.py            create_detector(): NCNNDetector (default, no PyTorch) or UltralyticsDetector
   camera.py              LatestFrameCamera: live cameras always give the newest frame; files play in order
   led_display.py         LEDDisplay: owns the strip, render thread, hold time, exits after repeated LED failures
   led_simulator.py       LEDSimulator (terminal stand-in for rpi_ws281x) + Color/dim_color helpers
   interface.py           standalone hardware LED test: `sudo python3 interface.py <idx> [sec]`
-  config.yaml            all runtime settings (mode, camera, detection, led, colors, performance, safety, link, calibration)
+  config.yaml            all runtime settings (mode, camera, detection, led, colors, performance, safety, link, calibration, log)
   requirements.txt       Pi deps: numpy, opencv-python-headless, PyYAML (+ `pip install --no-deps ncnn`, rpi-ws281x separately)
   requirements-ultralytics.txt  optional torch + ultralytics for backend "ultralytics" / exporting models (PC only)
   requirements-dev.txt   PC-only deps for the dev simulator (GUI OpenCV, ncnn, ultralytics); never on the Pi
@@ -78,12 +81,13 @@ sudo ./run.sh                 # on the Pi with the real strip (mode.role decides
 python3 led_node.py --test    # LED node with a console strip, UDP port 5005
 python3 -m unittest test_led_node -v   # link + LED node checks (no hardware)
 python3 -m link.protocol      # check the shared test vectors
+sudo python3 logdump.py       # bundle logs + system info to share after a crash
 sudo python3 interface.py 30 2  # light LED 30 for 2 s to check wiring
 ```
 
 On a PC (Windows: `.\dev\dev.cmd <video>` or `.\dev\dev.ps1 <video>`; Linux/macOS: `./dev/dev.sh <video>`) the dev simulator creates `.venv-dev`, installs `requirements-dev.txt` and plays the video with the LED HUD drawn on it. `python detection.py --test --debug --video <file>` also works on Windows; the `.sh` scripts need bash.
 
-There is **no linter config or CI** yet, and the only tests are `test_led_node.py` (link + LED node). Before claiming a change works, at least run `python3 -m py_compile code/*.py code/link/*.py code/dev/*.py` and the unit tests, and run `detection.py --test --video <file>` when you can. Say plainly when something was not run on a real Pi.
+There is **no linter config or CI** yet, and the only tests are `test_led_node.py` (link, LED node, log rotation). Before claiming a change works, at least run `python3 -m py_compile code/*.py code/link/*.py code/dev/*.py` and the unit tests, and run `detection.py --test --video <file>` when you can. Say plainly when something was not run on a real Pi.
 
 ## Conventions
 
@@ -93,6 +97,7 @@ There is **no linter config or CI** yet, and the only tests are `test_led_node.p
 - Anything that touches GPIO needs root; do not add code that assumes a desktop session on the Pi.
 - Performance first: avoid per-frame allocations, disk I/O and extra copies in the main loop. Measure FPS (`performance.show_fps`) before and after a speed change and report numbers with the board they came from.
 - Safety: LED brightness stays low by default (driver distraction); a false negative is worse than a false positive, so don't tighten filters without saying why.
+- Log through `print` as before: `esight_log` copies whole lines to `code/logs/esight.log` (redraw lines starting with `\r` are skipped). Use `add_health(fn)` for periodic counters instead of printing them often; the log lives on an SD card.
 - Don't commit large binaries (models, videos, frame dumps) beyond what is already tracked; `.gitignore` covers venvs and outputs.
 
 ## Spec-driven workflow (OpenSpec)

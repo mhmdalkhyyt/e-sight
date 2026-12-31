@@ -84,6 +84,8 @@ python3 led_node.py --test                          # LED node with a console st
 python dev/simulate.py drive.mp4 --send 127.0.0.1   # in another terminal
 ```
 
+After a crash, `sudo python3 logdump.py` on the Pi bundles the logs and system info into one file to share (see SETUP.md, Logs and Crash Dumps).
+
 `python3 -m unittest test_led_node -v` checks the message format and the LED
 node's fail-safe rules.
 

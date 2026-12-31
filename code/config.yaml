@@ -70,3 +70,11 @@ link:
 calibration:
   fov_degrees: 60.0  # Without points: bearings from -fov/2 (LED 0) to +fov/2 (last LED) in a straight line
   points: []  # Measured from the driver's seat: [[bearing_degrees, led_index], ...], e.g. [[-30, 0], [0, 31], [30, 59]]
+
+# Log file (collect it with: python3 logdump.py)
+log:
+  enabled: true
+  dir: "logs"  # Relative to code/; survives crashes, flushed to the SD card at least every second
+  max_mb: 2  # Size of one log file before it rotates
+  backups: 4  # Rotated files kept, so at most (1 + backups) x max_mb = 10 MB on the SD card
+  health_interval: 30  # Seconds between health lines (temperature, undervoltage, memory, link counters); 0 = off

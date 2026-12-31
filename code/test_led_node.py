@@ -250,5 +250,42 @@ class UdpTest(unittest.TestCase):
             tx.close()
 
 
+class LogTest(unittest.TestCase):
+    def test_rotation_keeps_size_bounded(self):
+        import tempfile
+        from esight_log import LogFile
+        with tempfile.TemporaryDirectory() as d:
+            log = LogFile(Path(d) / 'esight.log', max_bytes=2000, backups=2)
+            for i in range(500):
+                log.write(f"line {i} " + "x" * 40)
+            log.sync()
+            names = sorted(p.name for p in Path(d).iterdir())
+            self.assertEqual(names, ['esight.log', 'esight.log.1', 'esight.log.2'])
+            total = sum(p.stat().st_size for p in Path(d).iterdir())
+            self.assertLess(total, 3 * 2200)
+            self.assertIn('line 499', (Path(d) / 'esight.log').read_text())
+            self.assertRegex((Path(d) / 'esight.log').read_text(),
+                             r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z mono=\d+\.\d{3} line')
+
+    def test_tee_skips_redraw_lines(self):
+        from esight_log import _Tee
+
+        class Sink:
+            def __init__(self):
+                self.lines = []
+
+            def write(self, line, urgent=False):
+                self.lines.append(line)
+
+        sink = Sink()
+        tee = _Tee(io.StringIO(), sink)
+        tee.write("\rFPS: 3.1 | Detections: 0")
+        tee.write("\rFPS: 3.2 | Detections: 1")
+        tee.write("\n👤 Person detected → LED 30\n")
+        tee.write("\r[LED] ···🔵··· \n")
+        tee.write("plain line\n")
+        self.assertEqual(sink.lines, ["👤 Person detected → LED 30", "plain line"])
+
+
 if __name__ == '__main__':
     unittest.main()

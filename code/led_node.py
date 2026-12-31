@@ -23,6 +23,7 @@ from bisect import bisect_right
 from typing import List, Optional, Sequence, Tuple
 
 from esight_config import load_config
+from esight_log import add_health, setup_logging
 from led_display import LEDDisplay, LEDError, create_strip
 from link.protocol import ProtocolError, Scene, VersionError, decode, seq_newer
 
@@ -130,6 +131,12 @@ class LEDNode:
             print(f"seq {scene.seq:5d} flags {scene.flags:#04x} ttl {scene.ttl_ms} ms: {desc or 'empty'}")
         return True
 
+    def health(self) -> str:
+        """Link counters for the periodic health line in the log"""
+        s = self.stats
+        return (f"link connected={int(self.connected)} seq={self.last_seq} rx={s['received']} "
+                f"shown={s['shown']} stale={s['stale']} invalid={s['invalid']} version={s['version']}")
+
     def _map(self, scene: Scene) -> List[Optional[int]]:
         return [self.mapper.led_for(t.bearing) for t in scene.targets]
 
@@ -144,7 +151,7 @@ class LEDNode:
         if self.connected and since > self.timeout:
             self.connected = False
             self.display.clear()
-            print(f"\n🔌 No messages for {self.timeout:g} s: targets off")
+            print(f"\n🔌 No messages for {self.timeout:g} s: targets off (last seq {self.last_seq})")
         if since > self.idle_after:
             self._set_idle(True)
 
@@ -194,6 +201,7 @@ def main(argv=None):
         config['link']['udp_port'] = args.port
     test_mode = config['mode']['test']
     debug = config['mode']['debug']
+    folder = setup_logging(config, 'led_node')
 
     print("=" * 80)
     print("🚗 E-sight LED node")
@@ -203,6 +211,8 @@ def main(argv=None):
     print(f"Calibration: {len(cal.get('points') or [])} points" if cal.get('points') and len(cal['points']) >= 2
           else f"Calibration: straight line over {cal['fov_degrees']:g}°")
     print(f"Link timeout {config['link']['timeout']:g} s, idle marker after {config['link']['idle_after']:g} s")
+    if folder:
+        print(f"Log: {folder} (collect with: python3 logdump.py)")
 
     display = LEDDisplay(create_strip(config, test_mode), config)
     display.start()
@@ -216,6 +226,7 @@ def main(argv=None):
     print("=" * 80)
 
     node = LEDNode(display, config, debug=debug)
+    add_health(node.health)
     exit_code = 0
     try:
         while True:

@@ -282,6 +282,28 @@ calibration:
 `sudo python3 esight.py --role led_node` tries it once without editing the
 file. The Bluetooth transport has not yet been run on a real Pi.
 
+### Logs and Crash Dumps
+
+Both modes write `code/logs/esight.log` (at most 5 files of 2 MB, set in the
+`log` section of `config.yaml`). Each line starts with UTC time and
+`mono=` seconds since boot, because the Pi has no clock battery and its time
+can be wrong in the car. The log is written to the SD card at least every
+second, so a crash or a power cut loses at most about a second. Python
+errors are logged with their traceback, native crashes go to `crash.log`,
+and every 30 s a health line records temperature, undervoltage
+(`throttled=`), memory and, on the LED node, the link counters.
+
+After a crash, collect everything in one file:
+
+```bash
+cd ~/e-sight/code
+sudo python3 logdump.py            # writes esight-logs-<host>-<time>.tar.gz here
+scp pi@<pi-ip>:e-sight/code/esight-logs-*.tar.gz .   # from the PC
+```
+
+`--out /boot/firmware` (or `/boot` on older Raspberry Pi OS) puts the file
+on the SD card's boot partition, which a Windows PC can read directly.
+
 ## Testing Individual Components
 
 ### Test LED Strip Only

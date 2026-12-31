@@ -13,6 +13,24 @@
 - **WHEN** `config.yaml` has no `mode.role`, `link` or `calibration` keys
 - **THEN** the defaults are used and the standalone detector starts as before
 
+### Requirement: Crash-safe log
+Both programs SHALL copy their console output into a rotating log file in `log.dir` whose total size stays within `(1 + log.backups) x log.max_mb`, SHALL write it to storage at least once per second and at once for errors, SHALL record Python exceptions with their traceback and native crashes with all thread stacks, SHALL start each line with UTC time in milliseconds and seconds since boot, and SHALL add a health line every `log.health_interval` seconds.
+
+#### Scenario: Program crashes in the car
+- **WHEN** the LED node dies from an unhandled exception
+- **THEN** the log ends with the traceback and the last health line before it
+
+#### Scenario: Long drive
+- **WHEN** the system runs for days with logging on
+- **THEN** the log folder never grows beyond the configured size
+
+### Requirement: Log dump
+`logdump.py` SHALL write one `.tar.gz` named with the host name and UTC time that holds the log folder, `config.yaml`, the e-sight service journal for this and the previous boot, the kernel log, throttling and temperature readings, and versions, and SHALL work when the program is not running.
+
+#### Scenario: Sharing a crash
+- **WHEN** MK runs `sudo python3 logdump.py` on the Pi after a crash
+- **THEN** one file is written that holds the crash's log lines and the journal of the boot it happened in
+
 ## MODIFIED Requirements
 
 ### Requirement: YAML configuration

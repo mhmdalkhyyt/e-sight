@@ -90,6 +90,13 @@ def create_default_config() -> dict:
         'calibration': {
             'fov_degrees': 60.0,
             'points': []
+        },
+        'log': {
+            'enabled': True,
+            'dir': 'logs',
+            'max_mb': 2,
+            'backups': 4,
+            'health_interval': 30
         }
     }
 
