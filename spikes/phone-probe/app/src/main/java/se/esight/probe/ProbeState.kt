@@ -32,7 +32,11 @@ data class ProbeConfig(
 data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val conf: Float)
 
 /** A preview frame for the screen: what the model saw plus the boxes it found. */
-class ProbeFrame(val bitmap: Bitmap, val size: Int, val boxes: List<Box>)
+class ProbeFrame(
+    val bitmap: Bitmap, val size: Int, val boxes: List<Box>,
+    /** The picture inside the letterboxed square (input pixels), so the grey bars can be cut off. */
+    val contentX0: Float = 0f, val contentY0: Float = 0f, val contentW: Float = size.toFloat(), val contentH: Float = size.toFloat(),
+)
 
 /** Live numbers shown on screen and written to the log. */
 data class ProbeStats(

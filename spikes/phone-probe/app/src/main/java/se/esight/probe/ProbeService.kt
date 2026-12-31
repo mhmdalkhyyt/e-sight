@@ -222,7 +222,7 @@ class ProbeService : LifecycleService() {
             lastFrameNs = t3
             if (bmp != null) {
                 lastPreviewNs = t3
-                ProbeState.frame.value = ProbeFrame(bmp, d.size, boxes)
+                ProbeState.frame.value = ProbeFrame(bmp, d.size, boxes, d.contentX0, d.contentY0, d.contentW, d.contentH)
             }
             synchronized(statLock) {
                 nFrames++; totalFrames++

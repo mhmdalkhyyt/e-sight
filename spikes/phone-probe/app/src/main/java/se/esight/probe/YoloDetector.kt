@@ -46,6 +46,8 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
     /** Left edge and width of the picture inside the letterboxed input, in input pixels. */
     @Volatile var contentX0 = 0f; private set
     @Volatile var contentW = 1f; private set
+    @Volatile var contentY0 = 0f; private set
+    @Volatile var contentH = 1f; private set
 
     init {
         val modelBuf = loadAsset(context, model.asset)
@@ -181,6 +183,7 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
         val nw = Math.round(upW * scale); val nh = Math.round(upH * scale)
         val padX = (size - nw) / 2; val padY = (size - nh) / 2
         contentX0 = padX.toFloat(); contentW = nw.toFloat()
+        contentY0 = padY.toFloat(); contentH = nh.toFloat()
         yIdx = IntArray(size * size) { -1 }
         uvIdx = IntArray(size * size)
         for (oy in 0 until size) {

@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("app.cash.paparazzi")
 }
 
 android {
@@ -11,8 +12,8 @@ android {
         applicationId = "se.esight.probe"
         minSdk = 33
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3-spike"
+        versionCode = 4
+        versionName = "0.4-spike"
         ndk { abiFilters += "arm64-v8a" }
     }
 

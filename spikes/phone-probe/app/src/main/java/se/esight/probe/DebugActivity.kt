@@ -28,31 +28,45 @@ class DebugActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val pad = Ui.dpi(this, 24)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(24, 16, 24, 16)
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG); setPadding(pad, pad, pad, 0)
         }
-        root.addView(Button(this).apply { text = "Back"; setOnClickListener { finish() } })
-        text = TextView(this).apply { setTextColor(Color.WHITE); typeface = Typeface.MONOSPACE; textSize = 13f }
-        root.addView(ScrollView(this).apply { addView(text) })
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        header.addView(Ui.text(this, "System status", 24f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(Ui.pillButton(this, "Close") { finish() })
+        root.addView(header)
+        text = TextView(this).apply { setTextColor(Ui.TEXT); typeface = Typeface.MONOSPACE; textSize = 14f; setLineSpacing(0f, 1.15f) }
+        root.addView(ScrollView(this).apply {
+            background = Ui.rounded(Ui.SURFACE, Ui.dp(this@DebugActivity, 24f))
+            setPadding(pad, 0, pad, pad)
+            addView(text)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = pad; bottomMargin = pad })
         setContentView(root)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                ProbeState.stats.collect { text.text = render(it) }
+                ProbeState.stats.collect { text.text = renderStatus(it) }
             }
         }
     }
 
+}
+
+/** The debug page text, also used by the screenshot test. */
+fun renderStatus(s: ProbeStats): CharSequence = DebugText.render(s)
+
+private object DebugText {
     private enum class Lvl(val tag: String, val color: Int) {
-        OK("OK  ", Color.rgb(80, 220, 80)), WARN("WARN", Color.rgb(255, 200, 0)),
-        BAD("BAD ", Color.rgb(255, 80, 80)), NA("--  ", Color.GRAY)
+        OK("OK  ", Ui.OK), WARN("WARN", Ui.WARN), BAD("BAD ", Ui.BAD), NA("--  ", Ui.MUTED)
     }
 
-    private fun render(s: ProbeStats): CharSequence {
+    fun render(s: ProbeStats): CharSequence {
         val sb = SpannableStringBuilder()
         fun header(t: String) {
             val st = sb.length
             sb.append("\n$t\n")
             sb.setSpan(StyleSpan(Typeface.BOLD), st, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan(Ui.PRIMARY), st, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         fun line(l: Lvl, label: String, value: String) {
             val st = sb.length
