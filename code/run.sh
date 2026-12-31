@@ -25,4 +25,4 @@ if [ -d "venv" ]; then
 fi
 
 # Run the system
-python3 esight.py "$@"  # mode.role in config.yaml picks detection.py or led_node.py
+python3 esight.py "$@"  # starts the LED node (led_node.py)

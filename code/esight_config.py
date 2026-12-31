@@ -2,9 +2,10 @@
 """
 E-sight configuration: loads config.yaml and holds the built-in defaults.
 
-Kept apart from detection.py so the LED node can load its settings without
-importing OpenCV or the detector. Every key in config.yaml must also be in
-create_default_config(), and the other way round.
+The Pi only runs the LED node, so this holds the LED, colour, link,
+calibration and log settings. Every key in config.yaml must also be in
+create_default_config(), and the other way round. The Python PC simulator
+adds its own camera and detection defaults (dev/settings.py SIM_DEFAULTS).
 """
 
 import sys
@@ -46,17 +47,7 @@ def fill_defaults(config: dict, defaults: dict) -> dict:
 def create_default_config() -> dict:
     """Create default configuration"""
     return {
-        'mode': {'test': False, 'debug': False, 'role': 'standalone'},
-        'camera': {'source': 0, 'width': 320, 'height': 240, 'fps': 10},
-        'detection': {
-            'backend': 'ncnn',
-            'model_path': 'yolo11n_320_ncnn_model',
-            'imgsz': 320,
-            'threads': 3,
-            'confidence_threshold': 0.5,
-            'target_classes': [0],  # person class
-            'max_distance': 10.0
-        },
+        'mode': {'test': False, 'debug': False},
         'led': {
             'count': 60, 'pin': 18, 'brightness': 5,
             'frequency': 800000, 'dma': 10, 'invert': False,
@@ -67,14 +58,6 @@ def create_default_config() -> dict:
             'neighbor': [0, 255, 0],
             'neighbor_dimming': 0.5,
             'idle': [40, 16, 0]
-        },
-        'performance': {
-            'frame_skip': 0, 'save_frames': False,
-            'output_dir': 'results', 'show_fps': True
-        },
-        'safety': {
-            'min_detection_area': 250,
-            'edge_margin': 0.1
         },
         'link': {
             'transport': 'udp',
