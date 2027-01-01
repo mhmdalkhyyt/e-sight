@@ -45,6 +45,7 @@ spikes/                  throw-away feasibility tests for the phone + Pi plan (s
                          "Something's wrong here" reports (TRACE.md), debug screen; README has install and test steps
   pi-ble-echo/ble_echo.py  Pi BLE echo + status receiver for the link test (needs `pip install bless`)
 .github/workflows/phone-probe.yml  builds the phone-probe APK, publishes pre-release `phone-probe-latest`
+                         (only from master or a manual "Run workflow"; other branches: workflow artifact)
 docs/                    HISTORY.md (project history, read first), detection-link.md (wire format), PIR sensor notes, visualisation images
 Orion.prompt             original project brief (Dec 2024)
 ```
