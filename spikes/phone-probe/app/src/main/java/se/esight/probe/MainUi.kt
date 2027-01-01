@@ -40,6 +40,7 @@ class MainUi(private val ctx: Context) {
     var onShowLeds: (Boolean) -> Unit = {}
     var onDebug: () -> Unit = {}
     var onSaveDump: () -> Unit = {}
+    var onCleanOldReports: () -> Unit = {}
     var onShareDump: () -> Unit = {}
     /** "Something's wrong here": save a report of this moment. */
     var onMark: () -> Unit = {}
@@ -251,6 +252,8 @@ class MainUi(private val ctx: Context) {
         add(body, Ui.pillButton(ctx, "Open debug screen", filled = true) { onDebug() }, 0)
         add(body, Ui.pillButton(ctx, "Save log dump to Download/E-sight") { onSaveDump() }, 12)
         add(body, Ui.pillButton(ctx, "Share log dump") { onShareDump() }, 12)
+        add(body, Ui.pillButton(ctx, "Remove old loose report pictures") { onCleanOldReports() }, 12)
+        add(body, Ui.text(ctx, "Reports are now one zip each in Download/E-sight/reports. This removes only the picture folders older versions left there, after asking.", 12f, Ui.MUTED), 8)
 
         section(body, "Live details")
         add(body, details, 0)

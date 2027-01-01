@@ -167,6 +167,7 @@ class MainActivity : ComponentActivity() {
         ui.onShowLeds = { update(config.copy(showLeds = it), send = false) }
         ui.onDebug = { startActivity(Intent(this, DebugActivity::class.java)) }
         ui.onSaveDump = { dump(share = false) }
+        ui.onCleanOldReports = { cleanOldReports() }
         ui.onShareDump = { dump(share = true) }
         ui.onMark = { mark() }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
@@ -207,6 +208,27 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Build the dump off the main thread, always keep a copy in Download/E-sight, optionally share it. */
+    /** Old (v0.7-v0.14) reports were loose pictures in Download/E-sight/reports/<name>/: count, ask, delete. */
+    private fun cleanOldReports() {
+        Thread {
+            val n = try { Reports.oldLooseFiles(this, delete = false) } catch (_: Throwable) { 0 }
+            runOnUiThread {
+                if (n == 0) { Toast.makeText(this, "No old report pictures to remove", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Remove old report folders?")
+                    .setMessage("$n files in Download/E-sight/reports/<date>_<clip>/ from app versions before 0.15. Copy any you want to keep to the PC first (phone-sync.cmd). New reports are zips and are not touched.")
+                    .setPositiveButton("Remove") { _, _ ->
+                        Thread {
+                            val d = try { Reports.oldLooseFiles(this, delete = true) } catch (_: Throwable) { 0 }
+                            runOnUiThread { Toast.makeText(this, "Removed $d files", Toast.LENGTH_LONG).show() }
+                        }.start()
+                    }
+                    .setNegativeButton("Keep", null)
+                    .show()
+            }
+        }.start()
+    }
+
     private fun dump(share: Boolean) {
         Toast.makeText(this, "Collecting logs…", Toast.LENGTH_SHORT).show()
         Thread {

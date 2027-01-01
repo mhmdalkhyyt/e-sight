@@ -6,7 +6,8 @@
      - otherwise copies it to the phone's Download folder; then on the phone open
        My Files > Downloads and tap the APK.
   2. Copies new log dumps from the phone's Download\E-sight folder to .\logs here.
-  3. Copies new "Something's wrong here" reports (Download\E-sight\reports) to .\reports here.
+  3. Copies new "Something's wrong here" reports (Download\E-sight\reports, one zip each) to
+     .\reports here and unpacks each into its own folder.
 
   Phone: unlocked, USB mode "File transfer" (pull down the notification shade to change it).
   0. First fetches the newest build from the GitHub pre-release "phone-probe-latest" into this
@@ -169,22 +170,44 @@ if (-not $esightItem) {
 }
 
 # --- 3. "Something's wrong here" reports back to the PC -----------------------------------
-# Each report is a folder (frame.png, screen.jpg, report.json, events.txt, before\). Pictures can
-# show people and number plates: they stay on the phone and this PC unless you share them.
+# Since v0.15 each report is one zip (report_<date>_<clip>.zip); older versions left a folder of
+# pictures. Zips are copied to .\reports\zips and unpacked to .\reports\<date>_<clip>\ (frame.png,
+# screen.jpg, report.json, events.txt, before\). Pictures can show people and number plates:
+# they stay on the phone and this PC unless you share them.
 if ($esightItem) {
     $reportsItem = Find-Child $esightItem.GetFolder "reports"
     if ($reportsItem) {
         $reportsDir = Join-Path $here "reports"
-        New-Item -ItemType Directory -Force -Path $reportsDir | Out-Null
+        $zipsDir = Join-Path $reportsDir "zips"
+        New-Item -ItemType Directory -Force -Path $zipsDir | Out-Null
         $rdest = $shell.Namespace($reportsDir)
+        $zdest = $shell.Namespace($zipsDir)
         $n = 0
         foreach ($r in $reportsItem.GetFolder.Items()) {
-            $target = Join-Path $reportsDir $r.Name
-            if (Test-Path (Join-Path $target "report.json")) { continue }
-            $rdest.CopyHere($r)
-            for ($t = 0; $t -lt 120 -and -not (Test-Path (Join-Path $target "report.json")); $t++) { Start-Sleep -Seconds 1 }
-            $n++
-            Write-Host "Copied report $($r.Name)"
+            if ($r.Name -like "report_*") {
+                # Explorer may hide the .zip extension in Name, so match by prefix.
+                $base = $r.Name -replace '\.zip$', ''
+                $folder = Join-Path $reportsDir ($base -replace '^report_', '')
+                if (Test-Path (Join-Path $folder "report.json")) { continue }
+                $zdest.CopyHere($r)
+                $zip = $null
+                for ($t = 0; $t -lt 120 -and -not $zip; $t++) {
+                    Start-Sleep -Seconds 1
+                    $zip = Get-ChildItem -Path $zipsDir -Filter "$base.zip" -ErrorAction SilentlyContinue | Select-Object -First 1
+                }
+                if ($zip) {
+                    Start-Sleep -Seconds 1
+                    try { Expand-Archive -Path $zip.FullName -DestinationPath $reportsDir -Force; $n++; Write-Host "Copied report $base" }
+                    catch { Write-Host "Could not unpack $($zip.Name): $($_.Exception.Message)" }
+                } else { Write-Host "Copy of $base did not finish; run this again." }
+            } elseif ($r.IsFolder) {
+                $target = Join-Path $reportsDir $r.Name
+                if (Test-Path (Join-Path $target "report.json")) { continue }
+                $rdest.CopyHere($r)
+                for ($t = 0; $t -lt 120 -and -not (Test-Path (Join-Path $target "report.json")); $t++) { Start-Sleep -Seconds 1 }
+                $n++
+                Write-Host "Copied old-style report $($r.Name)"
+            }
         }
         Write-Host "$n new report(s) copied to $reportsDir"
     }

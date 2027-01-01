@@ -20,9 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * "Something's wrong here" reports. Each press saves one folder (format in TRACE.md):
+ * "Something's wrong here" reports. Each press saves one zip (format in TRACE.md),
+ * Download/E-sight/reports/report_<local date_time>_<clip or camera>.zip, holding one folder:
  *
- *   Download/E-sight/reports/<local date_time>_<clip or camera>/
+ *   <local date_time>_<clip or camera>/
  *     frame.png    the exact picture the model got for the marked frame (lossless, model input size)
  *     screen.jpg   the app's own screen at the press (PixelCopy, no permission needed)
  *     report.json  timestamps, frame ids, every detection and why it was shown or not, LEDs, settings, speed, heat, link
@@ -30,7 +31,8 @@ import java.util.concurrent.atomic.AtomicReference
  *     before/      about 3 s before the press: small JPEGs + before.jsonl with their trace lines
  *
  * Pictures can show people and number plates, so they stay in the phone's Download folder until
- * MK moves or shares them. Only the newest [KEEP] report folders are kept.
+ * MK moves or shares them. Only the newest [KEEP] report zips are kept. Zips, not loose
+ * pictures, so the phone's Downloads view and gallery stay clean.
  */
 object Reports {
     const val KEEP = 30
@@ -116,39 +118,50 @@ object Reports {
     private fun writeNow(ctx: Context, m: Mark): String {
         val before = snapshotBefore()
         val name = folderName(m)
-        val rel = "${Environment.DIRECTORY_DOWNLOADS}/$BASE/$name"
-        m.frame?.let { b ->
-            val c = Bitmap.createBitmap(b, m.contentX0.toInt(), m.contentY0.toInt(),
-                m.contentW.toInt().coerceAtMost(b.width - m.contentX0.toInt()), m.contentH.toInt().coerceAtMost(b.height - m.contentY0.toInt()))
-            put(ctx, rel, "frame.png", "image/png") { c.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-        m.req.screen?.let { s -> put(ctx, rel, "screen.jpg", "image/jpeg") { s.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
-        // A report must never be lost to one bad figure: fall back to a minimal one that says why.
-        val json = try { reportJson(ctx, m, name, before) } catch (t: Throwable) {
-            JSONObject().apply {
-                put("type", "esight-report"); put("v", 1); put("folder", name); put("partial", true)
-                put("error", "${t.javaClass.simpleName}: ${t.message}")
-                put("utc_ms", m.req.wallMs); put("fi", m.frameNo); put("clip", m.clip); put("clip_name", m.clipName)
-                put("pts_ms", m.ptsUs / 1000); put("trace_ms", m.traceMs); put("trace_file", m.traceFile)
-                put("trace_line", m.traceLine)
+        // One zip per report, so the phone's Downloads view and gallery don't fill up with loose
+        // pictures. Inside, the layout is the same folder as before: <name>/frame.png, ... before/.
+        val zipName = "report_$name.zip"
+        val rel = "${Environment.DIRECTORY_DOWNLOADS}/$BASE"
+        put(ctx, rel, zipName, "application/zip") { out ->
+            java.util.zip.ZipOutputStream(out).use { z ->
+                fun entry(path: String, stored: Boolean = false, body: (java.io.OutputStream) -> Unit) {
+                    val e = java.util.zip.ZipEntry("$name/$path")
+                    z.putNextEntry(e); body(z); z.closeEntry()
+                }
+                m.frame?.let { b ->
+                    val c = Bitmap.createBitmap(b, m.contentX0.toInt(), m.contentY0.toInt(),
+                        m.contentW.toInt().coerceAtMost(b.width - m.contentX0.toInt()), m.contentH.toInt().coerceAtMost(b.height - m.contentY0.toInt()))
+                    entry("frame.png") { c.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                m.req.screen?.let { sc -> entry("screen.jpg") { sc.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+                // A report must never be lost to one bad figure: fall back to a minimal one that says why.
+                val json = try { reportJson(ctx, m, name, before) } catch (t: Throwable) {
+                    JSONObject().apply {
+                        put("type", "esight-report"); put("v", 1); put("folder", name); put("partial", true)
+                        put("error", "${t.javaClass.simpleName}: ${t.message}")
+                        put("utc_ms", m.req.wallMs); put("fi", m.frameNo); put("clip", m.clip); put("clip_name", m.clipName)
+                        put("pts_ms", m.ptsUs / 1000); put("trace_ms", m.traceMs); put("trace_file", m.traceFile)
+                        put("trace_line", m.traceLine)
+                    }
+                }
+                entry("report.json") { it.write(json.toString(2).toByteArray()) }
+                m.eventsFile?.takeIf { it.exists() }?.let { f ->
+                    val tail = f.readLines().takeLast(60).joinToString("\n", postfix = "\n")
+                    entry("events.txt") { it.write(tail.toByteArray()) }
+                }
+                if (before.isNotEmpty()) {
+                    val lines = StringBuilder()
+                    for (b in before) {
+                        val fn = "f_${if (b.clip >= 0) "c${b.clip + 1}_" else ""}${b.frameNo}.jpg"
+                        entry("before/$fn") { it.write(b.jpeg) }
+                        lines.append(b.line).append('\n')
+                    }
+                    entry("before/before.jsonl") { it.write(lines.toString().toByteArray()) }
+                }
             }
-        }
-        put(ctx, rel, "report.json", "application/json") { it.write(json.toString(2).toByteArray()) }
-        m.eventsFile?.takeIf { it.exists() }?.let { f ->
-            val tail = f.readLines().takeLast(60).joinToString("\n", postfix = "\n")
-            put(ctx, rel, "events.txt", "text/plain") { it.write(tail.toByteArray()) }
-        }
-        if (before.isNotEmpty()) {
-            val lines = StringBuilder()
-            for (b in before) {
-                val fn = "f_${if (b.clip >= 0) "c${b.clip + 1}_" else ""}${b.frameNo}.jpg"
-                put(ctx, "$rel/before", fn, "image/jpeg") { it.write(b.jpeg) }
-                lines.append(b.line).append('\n')
-            }
-            put(ctx, "$rel/before", "before.jsonl", "application/octet-stream") { it.write(lines.toString().toByteArray()) }
         }
         prune(ctx)
-        return "Download/$BASE/$name"
+        return "Download/$BASE/$zipName"
     }
 
     private fun reportJson(ctx: Context, m: Mark, name: String, before: List<Before>): JSONObject {
@@ -288,24 +301,40 @@ object Reports {
         } catch (t: Throwable) { r.delete(uri, null, null); throw t }
     }
 
-    /** Keep only the newest [KEEP] report folders (only files this app created are visible here). */
+    /** Keep only the newest [KEEP] report zips (only files this app created are visible here). */
     private fun prune(ctx: Context) {
+        val dir = "${Environment.DIRECTORY_DOWNLOADS}/$BASE/"
+        val zips = ArrayList<Pair<String, Long>>()
+        ctx.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE 'report\\_%.zip' ESCAPE '\\'",
+            arrayOf(dir), null,
+        )?.use { c -> while (c.moveToNext()) zips.add(c.getString(1) to c.getLong(0)) }
+        for ((_, id) in zips.sortedBy { it.first }.dropLast(KEEP)) { // names start with the local date and time
+            try { ctx.contentResolver.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id), null, null) } catch (_: Throwable) {}
+        }
+    }
+
+    /**
+     * Reports from v0.7-v0.14 were loose folders of pictures (Download/E-sight/reports/<name>/...).
+     * Counts them, and deletes them when [delete] is true (only when MK presses the button).
+     * Returns how many files there are (or were deleted).
+     */
+    fun oldLooseFiles(ctx: Context, delete: Boolean): Int {
         val prefix = "${Environment.DIRECTORY_DOWNLOADS}/$BASE/"
-        val byFolder = HashMap<String, MutableList<Long>>()
+        val ids = ArrayList<Long>()
         ctx.contentResolver.query(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH),
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("$prefix%"), null,
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val folder = c.getString(1).removePrefix(prefix).substringBefore('/')
-                byFolder.getOrPut(folder) { ArrayList() }.add(c.getLong(0))
-            }
-        }
-        val old = byFolder.keys.sorted().dropLast(KEEP) // names start with the local date and time
-        for (f in old) for (id in byFolder[f]!!) {
-            try { ctx.contentResolver.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id), null, null) } catch (_: Throwable) {}
-        }
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("$prefix%/"), null,
+        )?.use { c -> while (c.moveToNext()) if (c.getString(1) != prefix) ids.add(c.getLong(0)) }
+        if (!delete) return ids.size
+        var n = 0
+        for (id in ids) try {
+            n += ctx.contentResolver.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id), null, null)
+        } catch (_: Throwable) {}
+        return n
     }
 }
 
