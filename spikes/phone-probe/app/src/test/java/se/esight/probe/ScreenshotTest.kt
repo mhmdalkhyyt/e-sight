@@ -37,15 +37,16 @@ class ScreenshotTest {
         fps = 29.6f, preMs = 4.1f, inferMs = 6.8f, postMs = 0.4f, delayMs = 13f, delayLabel = "decode to result",
         persons = 2, frames = 5321, thermalStatus = 1, headroom = 0.42f, batteryTempC = 33.5f, batteryPct = 81,
         charging = true, uptimeS = 182, logFile = "probe_20261231_222500.csv", clip = "3/346 video_0003.mp4",
-        ble = BleStats(state = "connected", sent = 5400, echoed = 5391, lost = 9, rttP50 = 22f, rttP95 = 38f, rttMax = 71f, mtu = 247),
-        bleSendRate = 30f, bleSeq = 5400, piHasStatus = true, piAgeMs = 420,
+        ble = BleStats(state = "connected", sent = 5400, echoed = 5391, lost = 9, rttP50 = 22f, rttP95 = 38f, rttMax = 71f, mtu = 247,
+            transport = "ble", bleState = "connected", usbState = "waiting for USB tethering"),
+        bleSendRate = 30f, bleSeq = 5400, linkMode = "auto", piHasStatus = true, piAgeMs = 420,
         pi = PiStatus(flags = 0x01, lastSeq = 5399, rxRate = 29.8f, lost = 9, stale = 0, invalid = 0, cpuTempC = 51.2f,
             litTargets = 2, uptimeS = 7300, ledCount = 60, lit = listOf(14, 47)),
     )
 
     private fun main(stats: ProbeStats, frame: ProbeFrame?, sheet: Boolean, leds: Boolean = false): View {
         val ui = MainUi(paparazzi.context)
-        ui.bindConfig(ProbeConfig(source = Source.VIDEO, bleEnabled = true, showLeds = leds))
+        ui.bindConfig(ProbeConfig(source = Source.VIDEO, linkMode = LinkMode.AUTO, showLeds = leds))
         ui.bindStats(stats)
         ui.bindFrame(frame)
         if (sheet) ui.openSheet(animate = false)

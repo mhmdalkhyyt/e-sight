@@ -223,7 +223,7 @@ object Reports {
                 put("source", c.source.name); put("videos", c.videoUris.size); put("max_speed", c.videoMaxSpeed)
                 put("model", c.model.name); put("model_file", c.model.asset); put("backend_wanted", c.backend.name)
                 put("backend_used", s.backend); put("conf", thr.toDouble()); put("iou", 0.45); put("floor", ProbeService.TRACE_FLOOR.toDouble())
-                put("ble", c.bleEnabled); put("ble_real_detections", c.bleSendDetections); put("show_leds", c.showLeds)
+                put("ble", c.bleEnabled); put("link_mode", c.linkMode.name.lowercase()); put("ble_real_detections", c.bleSendDetections); put("show_leds", c.showLeds)
             })
             put("perf", JSONObject().apply {
                 put("fps", s.fps.toDouble()); put("pre_ms", s.preMs.toDouble()); put("infer_ms", s.inferMs.toDouble())
@@ -238,6 +238,8 @@ object Reports {
             })
             put("link", JSONObject().apply {
                 val b = s.ble
+                put("mode", s.linkMode); put("transport", b.transport); put("peer", b.peer)
+                put("fallbacks", b.fallbacks); put("fallback_reason", b.fallbackReason)
                 put("state", b.state); put("sent", b.sent); put("echoed", b.echoed); put("lost", b.lost)
                 put("rtt_p95_ms", if (b.rttP95.isNaN()) JSONObject.NULL else b.rttP95.toDouble()); put("disconnects", b.disconnects)
                 put("pi_status_age_ms", s.piAgeMs)

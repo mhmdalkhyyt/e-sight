@@ -135,7 +135,7 @@ cd ~/e-sight/code
 sudo ./run.sh                 # or: sudo python3 esight.py --debug
 ```
 
-`sudo` is needed for GPIO. `--transport ble` or `--port 5006` override the config for one run. The Bluetooth transport has not yet been run on a real Pi.
+`sudo` is needed for GPIO. `--transport ble`, `--transport usb`, `--transport auto` (both BLE and USB/UDP), or `--port 5006` override the config for one run. For the USB cable backup, plug a USB-A to USB-C cable from the Pi 3B+ to the phone, turn on Android **USB tethering** (or set Developer Options → *Default USB configuration → USB tethering*), and choose **USB** or **Auto** under *Pi link* in the phone app; the phone finds the Pi's IP automatically over port 5005. The Bluetooth and USB cable transports have not yet been run on a real Pi.
 
 ### Without hardware
 

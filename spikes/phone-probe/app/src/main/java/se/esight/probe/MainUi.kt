@@ -34,7 +34,7 @@ class MainUi(private val ctx: Context) {
     var onModel: (ModelChoice) -> Unit = {}
     var onBackend: (Backend) -> Unit = {}
     var onMaxSpeed: (Boolean) -> Unit = {}
-    var onBle: (Boolean) -> Unit = {}
+    var onLinkMode: (LinkMode) -> Unit = {}
     var onBleReal: (Boolean) -> Unit = {}
     var onShowLeds: (Boolean) -> Unit = {}
     var onDebug: () -> Unit = {}
@@ -70,7 +70,7 @@ class MainUi(private val ctx: Context) {
     private lateinit var modelSeg: Segmented
     private lateinit var backendSeg: Segmented
     private lateinit var maxSpeedRow: SwitchRow
-    private lateinit var bleRow: SwitchRow
+    private lateinit var linkModeSeg: Segmented
     private lateinit var bleRealRow: SwitchRow
     private lateinit var ledsRow: SwitchRow
     private val details = Ui.text(ctx, "", 12f, Ui.MUTED).apply { typeface = Typeface.MONOSPACE }
@@ -230,11 +230,12 @@ class MainUi(private val ctx: Context) {
         backendSeg = Segmented(ctx, listOf("NPU", "GPU", "CPU")) { onBackend(Backend.entries[it]) }
         add(body, backendSeg, 0)
 
-        section(body, "Pi link (Bluetooth)")
-        bleRow = SwitchRow(ctx, "Link test to the Pi", "Sends 30 messages a second, measures delay") { onBle(it) }
-        add(body, bleRow, 0)
+        section(body, "Pi link")
+        linkModeSeg = Segmented(ctx, LinkMode.entries.map { it.label }) { onLinkMode(LinkMode.entries[it]) }
+        add(body, linkModeSeg, 0)
+        add(body, Ui.text(ctx, "USB uses a cable + Android USB tethering. Auto uses Bluetooth and falls back to USB if it drops or slows.", 12f, Ui.MUTED), 8)
         bleRealRow = SwitchRow(ctx, "Send real detections", "Off: dummy pattern for timing") { onBleReal(it) }
-        add(body, bleRealRow, 0)
+        add(body, bleRealRow, 6)
 
         section(body, "Debug")
         ledsRow = SwitchRow(ctx, "Show LED targets", "Writes which LED each person lights; estimate unless the Pi reports it") { onShowLeds(it) }
@@ -285,7 +286,7 @@ class MainUi(private val ctx: Context) {
         modelSeg.selected = c.model.ordinal
         backendSeg.selected = c.backend.ordinal
         maxSpeedRow.checked = c.videoMaxSpeed
-        bleRow.checked = c.bleEnabled
+        linkModeSeg.selected = c.linkMode.ordinal
         bleRealRow.checked = c.bleSendDetections
         ledsRow.checked = c.showLeds
         overlay.showLeds = c.showLeds
@@ -337,7 +338,8 @@ class MainUi(private val ctx: Context) {
             append("heat     status ${s.thermalStatus} headroom ${f(s.headroom, 2)}\n")
             append("battery  ${f(s.batteryTempC)} C ${s.batteryPct}% ${if (s.charging) "charging" else ""}\n")
             append("screen   ${if (s.screenOn) "on" else "off"}  Android Auto ${if (s.carMode) "on" else "off"}\n")
-            append("ble      ${b.state} sent ${b.sent} lost ${b.lost} rtt p95 ${f(b.rttP95)} ms\n")
+            val fb = if (b.fallbacks > 0) " fb ${b.fallbacks}" else ""
+            append("link     ${s.linkMode}/${b.transport} ${b.state} sent ${b.sent} lost ${b.lost} rtt p95 ${f(b.rttP95)} ms$fb\n")
             append("log      ${s.logFile}")
         }
     }

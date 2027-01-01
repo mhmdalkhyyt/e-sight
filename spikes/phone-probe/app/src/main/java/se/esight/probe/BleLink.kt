@@ -27,7 +27,7 @@ import java.util.UUID
  * trip. Reconnects by itself when the link drops.
  */
 @SuppressLint("MissingPermission") // permissions are requested by MainActivity before start
-class BleLink(private val context: Context, private val log: (String) -> Unit) {
+class BleLink(private val context: Context, private val log: (String) -> Unit) : PiLink {
 
     companion object {
         val SERVICE: UUID = UUID.fromString("6e5e0000-c1a5-4b2e-9f1d-3a7c2e8d5b10")
@@ -49,7 +49,8 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
     @Volatile private var active = false
     private var scanning = false
 
-    @Volatile var state = "off"; private set
+    override val transportName: String = "ble"
+    @Volatile override var state = "off"; private set
     @Volatile var mtu = 23; private set
     private var seq = 0
     private val sentAt = LongArray(65536) // seq -> send time (ns), 0 = none pending
@@ -61,12 +62,12 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
     private var disconnects = 0
     private val rtts = ArrayList<Float>() // ms, current window
 
-    fun start() {
+    override fun start() {
         active = true
         handler.post { startScan() }
     }
 
-    fun stop() {
+    override fun stop() {
         active = false
         handler.post {
             stopScan()
@@ -192,9 +193,9 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
     }
 
     private val pendingSubs = ArrayList<BluetoothGattCharacteristic>()
-    @Volatile var hasStatus = false; private set
-    @Volatile var piStatus: PiStatus? = null; private set
-    @Volatile var piStatusAtNs = 0L; private set
+    @Volatile override var hasStatus = false; private set
+    @Volatile override var piStatus: PiStatus? = null; private set
+    @Volatile override var piStatusAtNs = 0L; private set
 
     private fun subscribeNext(g: BluetoothGatt) {
         while (pendingSubs.isNotEmpty()) {
@@ -214,15 +215,21 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
     }
 
     /** Next sequence number to send; logged so phone and Pi logs can be matched on it. */
-    val currentSeq: Int get() = synchronized(lock) { seq }
+    override val currentSeq: Int get() = synchronized(lock) { seq }
 
     /** Send one v1 scene message. Returns false if not connected or the Bluetooth stack was busy. */
-    fun send(targets: List<WireTarget>, test: Boolean): Boolean {
+    override fun send(targets: List<WireTarget>, test: Boolean): Boolean {
+        val s: Int
+        synchronized(lock) { s = seq; seq = (seq + 1) and 0xFFFF }
+        return sendWithSeq(s, targets, test)
+    }
+
+    override fun sendWithSeq(seq: Int, targets: List<WireTarget>, test: Boolean): Boolean {
         val g = gatt ?: return false
         val ch = scene ?: return false
         if (!ready) return false
-        val s: Int
-        synchronized(lock) { s = seq; seq = (seq + 1) and 0xFFFF }
+        val s = seq and 0xFFFF
+        synchronized(lock) { this.seq = (s + 1) and 0xFFFF }
         val bytes = Protocol.encodeScene(s, TTL_MS, if (test) Protocol.FLAG_TEST else 0, targets)
         val now = SystemClock.elapsedRealtimeNanos()
         synchronized(lock) { sentAt[s] = now }
@@ -236,7 +243,7 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
     }
 
     /** Count messages with no echo after [LOST_AFTER_MS] as lost, and return stats for the last window. */
-    fun snapshot(resetWindow: Boolean): BleStats {
+    override fun snapshot(resetWindow: Boolean): BleStats {
         val now = SystemClock.elapsedRealtimeNanos()
         synchronized(lock) {
             for (i in sentAt.indices) {
@@ -245,8 +252,14 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) {
             }
             val sorted = rtts.sorted()
             fun pct(p: Float) = if (sorted.isEmpty()) Float.NaN else sorted[minOf(sorted.size - 1, (p * sorted.size).toInt())]
-            val st = BleStats(state, sent, echoed, lost, busy, pct(0.5f), pct(0.95f),
-                if (sorted.isEmpty()) Float.NaN else sorted.last(), disconnects, mtu)
+            val st = BleStats(
+                state = state, sent = sent, echoed = echoed, lost = lost, busy = busy,
+                rttP50 = pct(0.5f), rttP95 = pct(0.95f),
+                rttMax = if (sorted.isEmpty()) Float.NaN else sorted.last(),
+                disconnects = disconnects, mtu = mtu,
+                transport = if (state == "off") "off" else "ble",
+                bleState = state,
+            )
             if (resetWindow) rtts.clear()
             return st
         }

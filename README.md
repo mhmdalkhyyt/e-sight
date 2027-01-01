@@ -80,7 +80,7 @@ led:
   count: 60        # LEDs on the strip
   brightness: 5    # 0-255, keep low for driving at night
 link:
-  transport: "udp" # "ble" in the car
+  transport: "udp" # "ble", "usb" (USB tethering UDP), or "auto" (BLE + USB fallback) in the car
   timeout: 0.5     # strip goes dark this long after the last message
 calibration:
   fov_degrees: 60.0  # uncalibrated: -30° = first LED, +30° = last LED
@@ -98,11 +98,11 @@ e-sight/
 ├── code/                  The Pi's LED node
 │   ├── esight.py          Entry point (run.sh, systemd service)
 │   ├── led_node.py        Receives directions, lights the strip, fail-safe
-│   ├── link/              Message format, UDP and Bluetooth receivers
+│   ├── link/              Message format, UDP/USB, Bluetooth, and auto multi-transport receivers
 │   ├── led_display.py     Strip driver and render thread
 │   ├── esight_log.py      Crash-safe rotating log; logdump.py bundles it
 │   ├── config.yaml        Settings
-│   └── dev/               PC dev simulator (Python, temporary)
+│   └── dev/               PC clip runner launchers (clips.cmd / clips.sh) for kotlin/sim
 ├── spikes/phone-probe/    Phone app (in development)
 ├── openspec/              Specs and the change plan
 ├── docs/                  HISTORY.md, detection-link.md

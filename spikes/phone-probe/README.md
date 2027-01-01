@@ -62,9 +62,11 @@ python3 ble_echo.py            # leave running; Ctrl+C to stop
 python3 ble_echo.py dump       # afterwards: esight-logs-<host>-<UTC>.tar.gz
 ```
 
-On the phone tick *Bluetooth link test* (leave *send real detections* off for the timing test) and *START*. The panel shows `BLE connected`, round trip and lost counts; the debug screen also shows the Pi's CPU temperature and undervoltage. Run 30 minutes, ideally in the car with wireless Android Auto on (it shares the phone's Bluetooth and Wi-Fi radio, which is the case that matters); then do the log dumps on both sides.
+On the phone open Settings → *Pi link* and choose **Bluetooth** (or **Auto** to fail over automatically to a USB cable if Bluetooth drops or slows down), leave *Send real detections* off for the timing test, and tap *START*. The panel shows `connected`, round trip and lost counts; the debug screen also shows the Pi's CPU temperature and undervoltage. Run 30 minutes, ideally in the car with wireless Android Auto on (it shares the phone's Bluetooth and Wi-Fi radio, which is the case that matters); then do the log dumps on both sides.
 
-**Pass:** round trip p95 at most 60 ms (one way about half), lost under 1 %, no disconnects, or each reconnect within 3 s.
+**USB cable backup (`USB` or `Auto`):** Plug a plain USB-A to USB-C cable from the Pi 3B+ into the phone, enable **USB tethering** on Android (can be set once under Developer Options → *Default USB configuration → USB tethering*), and run the Pi LED node with `--transport usb` or `--transport auto` (e.g. `sudo python3 led_node.py --transport auto`). The phone discovers the Pi's IP automatically over UDP port 5005 (zero manual IP entry). In **Auto** mode, if Bluetooth disconnects for 2 s, or RTT p95 exceeds 80 ms or packet loss reaches 5% for two consecutive 1 s windows, the phone fails over to USB automatically and logs the trigger reason and `link seq=`.
+
+**Pass:** round trip p95 at most 60 ms (one way about half), lost under 1 %, no disconnects, or each reconnect within 3 s (or clean automatic failover to USB).
 
 ## What was not verified
 

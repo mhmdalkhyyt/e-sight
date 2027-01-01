@@ -98,9 +98,13 @@ class MainActivity : ComponentActivity() {
 
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            if (config.bleEnabled && res[Manifest.permission.BLUETOOTH_CONNECT] == false) {
-                Toast.makeText(this, "No Bluetooth permission: the link test is off", Toast.LENGTH_LONG).show()
-                update(config.copy(bleEnabled = false), send = false)
+            if (config.linkMode.usesBle && res[Manifest.permission.BLUETOOTH_CONNECT] == false) {
+                if (config.linkMode == LinkMode.BLE) {
+                    Toast.makeText(this, "No Bluetooth permission: Pi link is off", Toast.LENGTH_LONG).show()
+                    update(config.copy(linkMode = LinkMode.OFF), send = false)
+                } else {
+                    Toast.makeText(this, "No Bluetooth permission: Auto mode will use USB cable only", Toast.LENGTH_LONG).show()
+                }
             }
             sendToService()
         } else {
@@ -152,9 +156,11 @@ class MainActivity : ComponentActivity() {
         ui.onModel = { update(config.copy(model = it)) }
         ui.onBackend = { update(config.copy(backend = it)) }
         ui.onMaxSpeed = { update(config.copy(videoMaxSpeed = it)) }
-        ui.onBle = {
-            update(config.copy(bleEnabled = it), send = false)
-            if (ProbeState.stats.value.running) start() // asks for Bluetooth permission if needed
+        ui.onLinkMode = { mode ->
+            update(config.copy(linkMode = mode), send = false)
+            if (ProbeState.stats.value.running) {
+                if (mode.usesBle) start() else sendToService()
+            }
         }
         ui.onBleReal = { update(config.copy(bleSendDetections = it)) }
         ui.onShowLeds = { update(config.copy(showLeds = it), send = false) }
@@ -181,7 +187,7 @@ class MainActivity : ComponentActivity() {
 
     private fun start() {
         val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS)
-        if (config.bleEnabled) perms += listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        if (config.linkMode.usesBle) perms += listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         askPermissions.launch(perms.toTypedArray())
     }
 
@@ -215,23 +221,28 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun loadConfig() = ProbeConfig(
-        source = runCatching { Source.valueOf(prefs.getString("source", "CAMERA")!!) }.getOrDefault(Source.CAMERA),
-        videoUris = (prefs.getString("videos", null) ?: prefs.getString("video", null) ?: "")
-            .split("\n").filter { it.isNotBlank() }.map { Uri.parse(it) },
-        videoMaxSpeed = prefs.getBoolean("maxSpeed", false),
-        model = runCatching { ModelChoice.valueOf(prefs.getString("model", "N640")!!) }.getOrDefault(ModelChoice.N640),
-        backend = runCatching { Backend.valueOf(prefs.getString("backend", "NPU")!!) }.getOrDefault(Backend.NPU),
-        bleEnabled = prefs.getBoolean("ble", false),
-        bleSendDetections = prefs.getBoolean("bleReal", false),
-        showLeds = prefs.getBoolean("showLeds", false),
-    )
+    private fun loadConfig(): ProbeConfig {
+        val savedMode = prefs.getString("linkMode", null)?.let { runCatching { LinkMode.valueOf(it) }.getOrNull() }
+            ?: if (prefs.getBoolean("ble", false)) LinkMode.BLE else LinkMode.OFF
+        return ProbeConfig(
+            source = runCatching { Source.valueOf(prefs.getString("source", "CAMERA")!!) }.getOrDefault(Source.CAMERA),
+            videoUris = (prefs.getString("videos", null) ?: prefs.getString("video", null) ?: "")
+                .split("\n").filter { it.isNotBlank() }.map { Uri.parse(it) },
+            videoMaxSpeed = prefs.getBoolean("maxSpeed", false),
+            model = runCatching { ModelChoice.valueOf(prefs.getString("model", "N640")!!) }.getOrDefault(ModelChoice.N640),
+            backend = runCatching { Backend.valueOf(prefs.getString("backend", "NPU")!!) }.getOrDefault(Backend.NPU),
+            linkMode = savedMode,
+            bleSendDetections = prefs.getBoolean("bleReal", false),
+            showLeds = prefs.getBoolean("showLeds", false),
+        )
+    }
 
     private fun saveConfig(c: ProbeConfig) {
         prefs.edit()
             .putString("source", c.source.name).putString("videos", c.videoUris.joinToString("\n"))
             .putBoolean("maxSpeed", c.videoMaxSpeed).putString("model", c.model.name)
-            .putString("backend", c.backend.name).putBoolean("ble", c.bleEnabled)
+            .putString("backend", c.backend.name).putString("linkMode", c.linkMode.name)
+            .putBoolean("ble", c.bleEnabled)
             .putBoolean("bleReal", c.bleSendDetections).putBoolean("showLeds", c.showLeds).apply()
     }
 }
