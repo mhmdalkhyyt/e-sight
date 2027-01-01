@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
         ui.onModel = { update(config.copy(model = it)) }
         ui.onBackend = { update(config.copy(backend = it)) }
         ui.onMaxSpeed = { update(config.copy(videoMaxSpeed = it)) }
+        ui.onMaxFps = { update(config.copy(maxFps = it)) }
         ui.onLinkMode = { mode ->
             update(config.copy(linkMode = mode), send = false)
             if (ProbeState.stats.value.running) {
@@ -230,6 +231,7 @@ class MainActivity : ComponentActivity() {
             videoUris = (prefs.getString("videos", null) ?: prefs.getString("video", null) ?: "")
                 .split("\n").filter { it.isNotBlank() }.map { Uri.parse(it) },
             videoMaxSpeed = prefs.getBoolean("maxSpeed", false),
+            maxFps = prefs.getInt("maxFps", 20),
             model = runCatching { ModelChoice.valueOf(prefs.getString("model", "N640")!!) }.getOrDefault(ModelChoice.N640),
             backend = runCatching { Backend.valueOf(prefs.getString("backend", "NPU")!!) }.getOrDefault(Backend.NPU),
             linkMode = savedMode,
@@ -241,7 +243,7 @@ class MainActivity : ComponentActivity() {
     private fun saveConfig(c: ProbeConfig) {
         prefs.edit()
             .putString("source", c.source.name).putString("videos", c.videoUris.joinToString("\n"))
-            .putBoolean("maxSpeed", c.videoMaxSpeed).putString("model", c.model.name)
+            .putBoolean("maxSpeed", c.videoMaxSpeed).putInt("maxFps", c.maxFps).putString("model", c.model.name)
             .putString("backend", c.backend.name).putString("linkMode", c.linkMode.name)
             .putBoolean("ble", c.bleEnabled)
             .putBoolean("bleReal", c.bleSendDetections).putBoolean("showLeds", c.showLeds).apply()

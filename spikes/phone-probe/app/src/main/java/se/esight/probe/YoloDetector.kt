@@ -136,52 +136,86 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
         closeDelegate()
     }
 
+    // Per-frame scratch, allocated once: plane copies, the float input, colour tables.
+    private var yBytes = ByteArray(0)
+    private var uBytes = ByteArray(0)
+    private var vBytes = ByteArray(0)
+    private val inFloats = FloatArray(3 * size0())
+    /** Input positions that show the picture (the rest is the constant grey letterbox pad). */
+    private var contentIdx = IntArray(0)
+    private val yT = FloatArray(256) { it / 255f }
+    private val rV = FloatArray(256) { 1.402f * (it - 128) / 255f }
+    private val gU = FloatArray(256) { 0.344136f * (it - 128) / 255f }
+    private val gV = FloatArray(256) { 0.714136f * (it - 128) / 255f }
+    private val bU = FloatArray(256) { 1.772f * (it - 128) / 255f }
+
+    private fun size0(): Int = size * size
+
+    private fun copyPlane(buf: java.nio.ByteBuffer, dst: ByteArray): ByteArray {
+        val n = buf.remaining()
+        val a = if (dst.size >= n) dst else ByteArray(n)
+        buf.get(a, 0, n); buf.rewind()
+        return a
+    }
+
     /**
      * Letterbox [image] (only its [crop] area, rotated by [rotation] degrees clockwise to upright)
      * into the model input. When [preview] is not null, also writes the model's view into it.
+     *
+     * Speed: the planes are bulk-copied into arrays, only picture pixels are converted (the pad is
+     * written once per geometry), colour maths uses tables, and the input is one bulk copy.
      */
     fun preprocess(image: Image, crop: Rect, rotation: Int, preview: Bitmap?) {
         val planes = image.planes
         val yPlane = planes[0]; val uPlane = planes[1]; val vPlane = planes[2]
         val key = "${crop.flattenToString()}|$rotation|${yPlane.rowStride}|${uPlane.rowStride}|${uPlane.pixelStride}|${vPlane.rowStride}|${vPlane.pixelStride}"
+        val n = size * size
         if (key != lutKey) {
             buildLut(crop, rotation, yPlane.rowStride, yPlane.pixelStride, uPlane.rowStride, uPlane.pixelStride)
             require(vPlane.rowStride == uPlane.rowStride && vPlane.pixelStride == uPlane.pixelStride) { "U and V planes differ in layout" }
             lutKey = key
+            var c = 0
+            for (p in 0 until n) if (yIdx[p] >= 0) c++
+            contentIdx = IntArray(c)
+            c = 0
+            val pad = 114f / 255f
+            val padPx = (0xFF shl 24) or (114 shl 16) or (114 shl 8) or 114
+            for (p in 0 until n) {
+                if (yIdx[p] >= 0) contentIdx[c++] = p
+                else {
+                    if (nchw) { inFloats[p] = pad; inFloats[n + p] = pad; inFloats[2 * n + p] = pad }
+                    else { inFloats[3 * p] = pad; inFloats[3 * p + 1] = pad; inFloats[3 * p + 2] = pad }
+                    previewPixels[p] = padPx
+                }
+            }
         }
-        val yb = yPlane.buffer; val ub = uPlane.buffer; val vb = vPlane.buffer
-        val n = size * size
-        val fb = input.asFloatBuffer()
+        yBytes = copyPlane(yPlane.buffer, yBytes)
+        uBytes = copyPlane(uPlane.buffer, uBytes)
+        vBytes = copyPlane(vPlane.buffer, vBytes)
+        val yb = yBytes; val ub = uBytes; val vb = vBytes
+        val yI = yIdx; val uvI = uvIdx; val f = inFloats; val px = previewPixels
         val wantPreview = preview != null
-        val pad = 114f / 255f
-        for (p in 0 until n) {
-            val yi = yIdx[p]
-            var r: Float; var g: Float; var bl: Float
-            if (yi < 0) {
-                r = pad; g = pad; bl = pad
-            } else {
-                val y = (yb.get(yi).toInt() and 0xFF).toFloat()
-                val ci = uvIdx[p]
-                val u = (ub.get(ci).toInt() and 0xFF) - 128f
-                val v = (vb.get(ci).toInt() and 0xFF) - 128f
-                r = (y + 1.402f * v) / 255f
-                g = (y - 0.344136f * u - 0.714136f * v) / 255f
-                bl = (y + 1.772f * u) / 255f
-                if (r < 0f) r = 0f else if (r > 1f) r = 1f
-                if (g < 0f) g = 0f else if (g > 1f) g = 1f
-                if (bl < 0f) bl = 0f else if (bl > 1f) bl = 1f
-            }
-            if (nchw) {
-                fb.put(p, r); fb.put(n + p, g); fb.put(2 * n + p, bl)
-            } else {
-                val o = 3 * p
-                fb.put(o, r); fb.put(o + 1, g); fb.put(o + 2, bl)
-            }
+        val n2 = 2 * n
+        for (p in contentIdx) {
+            val y = yT[yb[yI[p]].toInt() and 0xFF]
+            val ci = uvI[p]
+            val u = ub[ci].toInt() and 0xFF
+            val v = vb[ci].toInt() and 0xFF
+            var r = y + rV[v]
+            var g = y - gU[u] - gV[v]
+            var bl = y + bU[u]
+            if (r < 0f) r = 0f else if (r > 1f) r = 1f
+            if (g < 0f) g = 0f else if (g > 1f) g = 1f
+            if (bl < 0f) bl = 0f else if (bl > 1f) bl = 1f
+            if (nchw) { f[p] = r; f[n + p] = g; f[n2 + p] = bl }
+            else { val o = 3 * p; f[o] = r; f[o + 1] = g; f[o + 2] = bl }
             if (wantPreview) {
-                previewPixels[p] = (0xFF shl 24) or ((r * 255f).toInt() shl 16) or ((g * 255f).toInt() shl 8) or (bl * 255f).toInt()
+                px[p] = (0xFF shl 24) or ((r * 255f).toInt() shl 16) or ((g * 255f).toInt() shl 8) or (bl * 255f).toInt()
             }
         }
-        if (preview != null) preview.setPixels(previewPixels, 0, size, 0, 0, size, size)
+        val fb = input.asFloatBuffer()
+        fb.put(f, 0, 3 * n)
+        if (preview != null) preview.setPixels(px, 0, size, 0, 0, size, size)
     }
 
     private fun buildLut(crop: Rect, rotation: Int, yRow: Int, yPix: Int, uvRow: Int, uvPix: Int) {
@@ -224,8 +258,9 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
 
     /** The last raw output ([1, 84, N], channel-major), for the shared core's Brain. Valid until the next [infer]. */
     fun rawOutput(): FloatArray {
+        // Only rows 0..4 (box + person score) are read by the decoder; skip the other 79 class rows.
         output.rewind()
-        output.asFloatBuffer().get(outFloats)
+        output.asFloatBuffer().get(outFloats, 0, DECODED_ROWS * numAnchors)
         return outFloats
     }
 
@@ -241,6 +276,9 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
                 }
             }
         }
+
+        /** Rows of the [1, 84, N] output the person decoder reads: cx, cy, w, h, person score. */
+        private const val DECODED_ROWS = 5
 
         @Suppress("unused")
         private const val TAG = "YoloDetector"

@@ -110,6 +110,6 @@ Merged: LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-
 
 - OpenSpec change `split-phone-detector-pi-led` (not archived): Pi LED node (#13) and all-on-Pi cleanup (#15) are merged; the phone test app and BLE spikes (steps 1-2) are open in PR #14.
 - OpenSpec change `shared-decision-core`: `kotlin/core` and `kotlin/sim` (Windows PC runner verified on `video_0001.mp4`), phone app using `Trace.decisionFields`, and retirement of the old Python simulator.
-- OpenSpec change `calm-led-rules` (plan #16 merged): tracker, distance/urgency, levels, at most 3 marks in `kotlin/core` (`Tracker.kt`, `Calm.kt`, `policy.mode` calm|all), detection link v2 (level byte), Pi dim/bright + fade, GPS speed in the app (versionCode 11). Not yet measured on the JAAD clips; not run on a Pi or in the car.
+- OpenSpec change `calm-led-rules` (plan #16 merged): tracker, distance/urgency, levels, at most 3 marks in `kotlin/core` (`Tracker.kt`, `Calm.kt`, `policy.mode` calm|all), detection link v2 (level byte), Pi dim/bright + fade, GPS speed in the app (versionCode 13). Not yet measured on the JAAD clips; not run on a Pi or in the car.
 - The LED node, the log and the BLE transport have not run on a real Pi yet. Nothing of the old all-on-Pi speed work was ever measured on a Pi.
 - A Rust rewrite was ruled out on 2026-12-31; don't propose it again.

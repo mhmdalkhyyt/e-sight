@@ -48,6 +48,7 @@ class ProbeService : LifecycleService() {
             putExtra("source", c.source.name)
             putStringArrayListExtra("videos", ArrayList(c.videoUris.map { it.toString() }))
             putExtra("maxSpeed", c.videoMaxSpeed)
+            putExtra("maxFps", c.maxFps)
             putExtra("model", c.model.name)
             putExtra("backend", c.backend.name)
             putExtra("linkMode", c.linkMode.name)
@@ -62,6 +63,7 @@ class ProbeService : LifecycleService() {
                 source = Source.valueOf(i.getStringExtra("source") ?: Source.CAMERA.name),
                 videoUris = i.getStringArrayListExtra("videos")?.map { Uri.parse(it) } ?: emptyList(),
                 videoMaxSpeed = i.getBooleanExtra("maxSpeed", false),
+                maxFps = i.getIntExtra("maxFps", 20),
                 model = ModelChoice.valueOf(i.getStringExtra("model") ?: ModelChoice.N640.name),
                 backend = Backend.valueOf(i.getStringExtra("backend") ?: Backend.NPU.name),
                 linkMode = lm,
@@ -168,7 +170,7 @@ class ProbeService : LifecycleService() {
         log = ProbeLog(this)
         trace = TraceLog(this, log.stamp)
         val pkg = packageManager.getPackageInfo(packageName, 0)
-        log.event("Probe started. App ${pkg.versionName} (${pkg.longVersionCode}), device ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, trace ${trace.file.name}")
+        log.event("Probe started. App ${LogDump.buildLabel(this)}, device ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, trace ${trace.file.name}")
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "esight:probe").also { it.acquire() }
         power.addThermalStatusListener(thermalListener)
         speed = SpeedSource(this) { log.event(it) }.also { sp -> main.post { sp.start() } }
@@ -180,7 +182,7 @@ class ProbeService : LifecycleService() {
         val old = config
         val first = detector == null
         config = c
-        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} model ${c.model} backend ${c.backend} conf ${c.confThreshold} link ${c.linkMode} sendReal ${c.bleSendDetections} showLeds ${c.showLeds}")
+        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} maxFps ${c.maxFps} model ${c.model} backend ${c.backend} conf ${c.confThreshold} link ${c.linkMode} sendReal ${c.bleSendDetections} showLeds ${c.showLeds}")
 
         val needDetector = first || old.model != c.model || old.backend != c.backend
         val needSource = needDetector || old.source != c.source || old.videoUris != c.videoUris || old.videoMaxSpeed != c.videoMaxSpeed
@@ -198,7 +200,11 @@ class ProbeService : LifecycleService() {
             try {
                 val d = YoloDetector(this, c.model, c.backend) { log.event(it) }
                 synchronized(pipeLock) { detector = d }
-                if (d.backend != c.backend) log.event("Fell back from ${c.backend} to ${d.backend}")
+                if (d.backend != c.backend) {
+                    log.event("Fell back from ${c.backend} to ${d.backend}")
+                    ProbeState.notice.value = "${c.backend} did not load: the model runs on ${d.backend}" +
+                        if (d.backend == Backend.CPU) ", which uses a lot of CPU and heat" else ""
+                }
             } catch (t: Throwable) {
                 log.event("Model failed: ${t.message}")
                 status = "Model failed: ${t.message}"
@@ -244,13 +250,13 @@ class ProbeService : LifecycleService() {
             append("{\"t\":\"run\",\"v\":").append(TraceLog.VERSION).append(",\"src\":\"phone\"")
             append(",\"ms\":").append(trace.ms())
             append(",\"utc\":").append(TraceLog.q(ProbeLog.utcFormat().format(java.util.Date())))
-            append(",\"app\":").append(TraceLog.q(pkg.versionName ?: "?")).append(",\"vc\":").append(pkg.longVersionCode)
+            append(",\"app\":").append(TraceLog.q(pkg.versionName ?: "?")).append(",\"vc\":").append(pkg.longVersionCode).append(",\"git\":").append(TraceLog.q(BuildConfig.GIT_SHA)).append(",\"built_by\":").append(TraceLog.q(BuildConfig.BUILT_BY))
             append(",\"device\":").append(TraceLog.q(android.os.Build.MODEL)).append(",\"android\":").append(TraceLog.q(android.os.Build.VERSION.RELEASE))
             append(",\"model\":\"").append(d.model.name).append("\",\"model_file\":").append(TraceLog.q(d.model.asset))
             append(",\"imgsz\":").append(d.size).append(",\"backend\":\"").append(d.backend.name).append("\",\"backend_wanted\":\"").append(c.backend.name).append('"')
             append(",\"conf\":").append(c.confThreshold).append(",\"iou\":0.45,\"floor\":").append(TRACE_FLOOR)
             append(",\"source\":\"").append(c.source.name.lowercase()).append("\",\"videos\":").append(c.videoUris.size)
-            append(",\"max_speed\":").append(c.videoMaxSpeed)
+            append(",\"max_speed\":").append(c.videoMaxSpeed).append(",\"max_fps\":").append(c.maxFps)
             append(",\"ble\":").append(c.bleEnabled).append(",\"link_mode\":\"").append(c.linkMode.name.lowercase()).append("\",\"ble_real\":").append(c.bleSendDetections)
             append(",\"hfov\":").append(se.esight.core.Settings.DEFAULT.hfovDeg).append(",\"leds\":").append(ledCount())
             append(",\"show_leds\":").append(c.showLeds).append('}')
@@ -268,7 +274,19 @@ class ProbeService : LifecycleService() {
         trace.add("{\"t\":\"clip\",\"ms\":${trace.ms()},\"clip\":$index,\"of\":$of,\"name\":${TraceLog.q(name)},\"w\":$w,\"h\":$h}")
     }
 
+    private var nextDueNs = 0L
+    @Volatile private var capDropped = 0L
+
     private fun onFrame(f: FrameIn) {
+        // Rate cap first, before any work: a dropped frame costs only this check. Frames are due
+        // every 1/maxFps s on average, so a 30 fps camera with a 20 cap keeps 2 of every 3 frames.
+        val c = config
+        val nowCap = SystemClock.elapsedRealtimeNanos()
+        if (!(c.source == Source.VIDEO && c.videoMaxSpeed) && c.maxFps in 1..29 && Reports.pending.get() == null) {
+            val interval = 1_000_000_000L / c.maxFps
+            if (nowCap < nextDueNs - interval / 4) { capDropped++; return }
+            nextDueNs = if (nowCap - nextDueNs > interval) nowCap + interval else nextDueNs + interval
+        }
         synchronized(pipeLock) {
             val d = detector ?: return
             val now0 = SystemClock.elapsedRealtimeNanos()
@@ -625,7 +643,7 @@ class ProbeService : LifecycleService() {
             append(",\"link_tx\":").append(TraceLog.q(s.ble.transport)).append(",\"link_fb\":").append(s.ble.fallbacks)
             append(",\"rtt95\":").num(s.ble.rttP95, 1).append(",\"pi_age\":").append(s.piAgeMs)
             append(",\"gps\":").append(TraceLog.q(speed?.describe() ?: "off"))
-            append(",\"pi_lit\":").append(s.pi?.litTargets ?: -1).append(",\"radios\":").append(TraceLog.q(radiosNow)).append(",\"drops\":").append(trace.droppedTotal).append('}')
+            append(",\"pi_lit\":").append(s.pi?.litTargets ?: -1).append(",\"radios\":").append(TraceLog.q(radiosNow)).append(",\"drops\":").append(trace.droppedTotal).append(",\"cap_dropped\":").append(capDropped).append('}')
         }
     }
 

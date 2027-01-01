@@ -79,6 +79,20 @@ class CalmTest {
         assertEquals(1, ids.toSet().size)
     }
 
+    /** The phone caps detection at 20 per second (PR 22): 50 ms frames, two misses in a row. */
+    @Test fun twentyFpsWithGaps() {
+        val brain = Brain(s)
+        val ids = HashSet<Int>()
+        var d: Decision? = null
+        for (i in 0 until 20) {
+            val boxes = if (i == 8 || i == 9) emptyList() else listOf(person(25f - i * 0.5f))
+            d = brain.decide(boxes, content, i * 50L, 50f / 3.6f)
+            if (i >= 1) { assertEquals("frame $i", 1, d.targets.size); ids += d.targets[0].trackId }
+        }
+        assertEquals(1, ids.size)
+        assertTrue("ttc known at 20 fps", !d!!.tracks.single().ttcS.isNaN())
+    }
+
     @Test fun personGoneForGood() {
         val brain = Brain(s)
         run(brain, 5) { listOf(person(20f)) }

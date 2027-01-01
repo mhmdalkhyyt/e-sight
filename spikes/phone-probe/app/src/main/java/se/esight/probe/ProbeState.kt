@@ -47,6 +47,8 @@ data class ProbeConfig(
     val bleSendDetections: Boolean = false,
     /** From the shared settings file (kotlin/core esight.properties), like the PC runner. */
     val confThreshold: Float = se.esight.core.Settings.DEFAULT.conf,
+    /** Most detections per second (frames in between are dropped before any work). Max speed ignores it. */
+    val maxFps: Int = 20,
     /** Debug overlay: write the LED each person maps to and draw the strip (UI only). */
     val showLeds: Boolean = false,
 ) {
