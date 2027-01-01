@@ -13,6 +13,7 @@ import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 
 class UsbLinkTest {
 
@@ -48,12 +49,12 @@ class UsbLinkTest {
             put(1.toByte())    // lit bitmap: LED 0
         }.array()
 
-        @Volatile var running = true
+        val running = AtomicBoolean(true)
         val receivedScenes = ArrayList<ByteArray>()
         val serverThread = Thread {
             val buf = ByteArray(128)
             val pkt = DatagramPacket(buf, buf.size)
-            while (running) {
+            while (running.get()) {
                 try {
                     pkt.length = buf.size
                     server.receive(pkt)
@@ -106,7 +107,7 @@ class UsbLinkTest {
             assertEquals(2, synchronized(receivedScenes) { receivedScenes.size })
         } finally {
             usb.stop()
-            running = false
+            running.set(false)
             server.close()
             serverThread.join(1000)
         }
