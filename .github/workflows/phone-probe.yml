@@ -71,7 +71,11 @@ jobs:
           name: esight-probe-apk
           path: spikes/phone-probe/out/esight-probe.apk
 
+      # Only master (or a manual "Run workflow" on a branch) replaces the phone's build, so several
+      # branches building at once can't overwrite each other's APK or race on the release.
+      # Other branches still get the APK as the esight-probe-apk workflow artifact.
       - name: Publish pre-release phone-probe-latest
+        if: github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
