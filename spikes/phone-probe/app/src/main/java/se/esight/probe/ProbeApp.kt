@@ -128,11 +128,19 @@ class ProbeApp : Application() {
 object LogDump {
     const val FOLDER = "E-sight"
 
+    /** "0.12-spike (12) abc1234 ci#45": version, version code, commit and who built it. */
+    fun buildLabel(context: Context): String {
+        val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+        return "${pi.versionName} (${pi.longVersionCode}) ${BuildConfig.GIT_SHA} ${BuildConfig.BUILT_BY}"
+    }
+
     fun build(context: Context, saveExits: Boolean = true): File {
         if (saveExits) ProbeApp.saveExitReasons(context)
         val stamp = ProbeLog.utcFormat().format(Date()).replace(":", "").replace("-", "").replace(".", "_")
         val dir = File(context.cacheDir, "dumps").also { it.mkdirs(); it.listFiles()?.forEach { f -> f.delete() } }
-        val zip = File(dir, "esight-logs-phone-$stamp.zip")
+        // The version and commit are in the name, so the build is clear without opening the zip.
+        val ver = context.packageManager.getPackageInfo(context.packageName, 0).versionName?.removeSuffix("-spike") ?: "x"
+        val zip = File(dir, "esight-logs-phone-v$ver-${BuildConfig.GIT_SHA}-$stamp.zip")
         ZipOutputStream(zip.outputStream()).use { z ->
             for (f in ProbeLog.allLogs(context)) {
                 z.putNextEntry(ZipEntry(f.name)); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
@@ -147,7 +155,7 @@ object LogDump {
             } catch (_: Throwable) {}
             z.putNextEntry(ZipEntry("device.txt"))
             z.write(("${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n" +
-                "Build ${Build.DISPLAY}\nApp ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n").toByteArray())
+                "Build ${Build.DISPLAY}\nApp ${buildLabel(context)}\n").toByteArray())
             z.closeEntry()
         }
         return zip

@@ -1,3 +1,13 @@
+// Which commit this APK was built from, so every log dump and report names its exact build.
+val gitSha: String = System.getenv("GITHUB_SHA")?.take(7) ?: try {
+    val p = ProcessBuilder("git", "rev-parse", "--short=7", "HEAD").directory(rootDir).redirectErrorStream(true).start()
+    val sha = p.inputStream.bufferedReader().readText().trim()
+    val dirty = ProcessBuilder("git", "status", "--porcelain", "--untracked-files=no").directory(rootDir).start()
+        .inputStream.bufferedReader().readText().isNotBlank()
+    if (p.waitFor() == 0 && sha.isNotEmpty()) sha + (if (dirty) "-dirty" else "") else "unknown"
+} catch (_: Exception) { "unknown" }
+val builtBy: String = System.getenv("GITHUB_RUN_NUMBER")?.let { "ci#$it" } ?: "local"
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,10 +22,13 @@ android {
         applicationId = "se.esight.probe"
         minSdk = 33
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.10-spike"
+        versionCode = 12
+        versionName = "0.12-spike"
         ndk { abiFilters += "arm64-v8a" }
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
+        buildConfigField("String", "BUILT_BY", "\"$builtBy\"")
     }
+    buildFeatures { buildConfig = true }
 
     // Throw-away test key so every build installs over the previous one.
     // It protects nothing; never use it for a real release.
