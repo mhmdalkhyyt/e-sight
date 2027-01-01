@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** Where frames come from. */
 enum class Source { CAMERA, VIDEO }
 
+/** Main screen layout: DRIVE = calm glanceable view (big text + LED strip, picture dimmed); MONITOR = picture + live tiles for testing. */
+enum class ViewMode(val label: String) { DRIVE("Drive"), MONITOR("Monitor") }
+
 /** Which processor runs the model. NPU falls back to GPU, then CPU, if it fails to load. */
 enum class Backend { NPU, GPU, CPU }
 
@@ -51,6 +54,8 @@ data class ProbeConfig(
     val maxFps: Int = 20,
     /** Debug overlay: write the LED each person maps to and draw the strip (UI only). */
     val showLeds: Boolean = false,
+    /** Main screen layout (UI only, logged with the config). */
+    val view: ViewMode = ViewMode.DRIVE,
 ) {
     /** True when any Pi link (Bluetooth, USB, or Auto) is enabled. */
     val bleEnabled: Boolean get() = linkMode.enabled

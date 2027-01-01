@@ -22,8 +22,8 @@ android {
         applicationId = "se.esight.probe"
         minSdk = 33
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.15-spike"
+        versionCode = 16
+        versionName = "0.16-spike"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "BUILT_BY", "\"$builtBy\"")

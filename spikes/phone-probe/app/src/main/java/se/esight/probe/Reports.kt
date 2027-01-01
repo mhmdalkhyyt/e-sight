@@ -248,7 +248,7 @@ object Reports {
                 put("source", c.source.name); put("videos", c.videoUris.size); put("max_speed", c.videoMaxSpeed)
                 put("model", c.model.name); put("model_file", c.model.asset); put("backend_wanted", c.backend.name)
                 put("backend_used", s.backend); put("conf", thr.toDouble()); put("iou", 0.45); put("floor", ProbeService.TRACE_FLOOR.toDouble())
-                put("ble", c.bleEnabled); put("link_mode", c.linkMode.name.lowercase()); put("ble_real_detections", c.bleSendDetections); put("show_leds", c.showLeds)
+                put("ble", c.bleEnabled); put("link_mode", c.linkMode.name.lowercase()); put("ble_real_detections", c.bleSendDetections); put("show_leds", c.showLeds); put("view", c.view.name.lowercase())
             })
             put("perf", JSONObject().apply {
                 put("fps", num(s.fps)); put("pre_ms", num(s.preMs)); put("infer_ms", num(s.inferMs))

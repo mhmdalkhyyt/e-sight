@@ -182,7 +182,7 @@ class ProbeService : LifecycleService() {
         val old = config
         val first = detector == null
         config = c
-        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} maxFps ${c.maxFps} model ${c.model} backend ${c.backend} conf ${c.confThreshold} link ${c.linkMode} sendReal ${c.bleSendDetections} showLeds ${c.showLeds}")
+        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} maxFps ${c.maxFps} model ${c.model} backend ${c.backend} conf ${c.confThreshold} link ${c.linkMode} sendReal ${c.bleSendDetections} showLeds ${c.showLeds} view ${c.view}")
 
         val needDetector = first || old.model != c.model || old.backend != c.backend
         val needSource = needDetector || old.source != c.source || old.videoUris != c.videoUris || old.videoMaxSpeed != c.videoMaxSpeed
@@ -259,7 +259,7 @@ class ProbeService : LifecycleService() {
             append(",\"max_speed\":").append(c.videoMaxSpeed).append(",\"max_fps\":").append(c.maxFps)
             append(",\"ble\":").append(c.bleEnabled).append(",\"link_mode\":\"").append(c.linkMode.name.lowercase()).append("\",\"ble_real\":").append(c.bleSendDetections)
             append(",\"hfov\":").append(se.esight.core.Settings.DEFAULT.hfovDeg).append(",\"leds\":").append(ledCount())
-            append(",\"show_leds\":").append(c.showLeds).append('}')
+            append(",\"show_leds\":").append(c.showLeds).append(",\"view\":\"").append(c.view.name.lowercase()).append("\"}")
         }
         runLine = line
         trace.run(line)

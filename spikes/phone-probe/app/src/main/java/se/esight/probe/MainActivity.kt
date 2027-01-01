@@ -165,6 +165,7 @@ class MainActivity : ComponentActivity() {
         }
         ui.onBleReal = { update(config.copy(bleSendDetections = it)) }
         ui.onShowLeds = { update(config.copy(showLeds = it), send = false) }
+        ui.onView = { update(config.copy(view = it), send = false) }
         ui.onDebug = { startActivity(Intent(this, DebugActivity::class.java)) }
         ui.onSaveDump = { dump(share = false) }
         ui.onCleanOldReports = { cleanOldReports() }
@@ -259,6 +260,7 @@ class MainActivity : ComponentActivity() {
             linkMode = savedMode,
             bleSendDetections = prefs.getBoolean("bleReal", false),
             showLeds = prefs.getBoolean("showLeds", false),
+            view = runCatching { ViewMode.valueOf(prefs.getString("view", "DRIVE")!!) }.getOrDefault(ViewMode.DRIVE),
         )
     }
 
@@ -268,7 +270,8 @@ class MainActivity : ComponentActivity() {
             .putBoolean("maxSpeed", c.videoMaxSpeed).putInt("maxFps", c.maxFps).putString("model", c.model.name)
             .putString("backend", c.backend.name).putString("linkMode", c.linkMode.name)
             .putBoolean("ble", c.bleEnabled)
-            .putBoolean("bleReal", c.bleSendDetections).putBoolean("showLeds", c.showLeds).apply()
+            .putBoolean("bleReal", c.bleSendDetections).putBoolean("showLeds", c.showLeds)
+            .putString("view", c.view.name).apply()
     }
 }
 
