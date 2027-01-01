@@ -230,7 +230,7 @@ class BleLink(private val context: Context, private val log: (String) -> Unit) :
         if (!ready) return false
         val s = seq and 0xFFFF
         synchronized(lock) { this.seq = (s + 1) and 0xFFFF }
-        val bytes = Protocol.encodeScene(s, TTL_MS, if (test) Protocol.FLAG_TEST else 0, targets)
+        val bytes = Protocol.encodeScene(s, TTL_MS, LinkWire.flags(test), targets, LinkWire.version)
         val now = SystemClock.elapsedRealtimeNanos()
         synchronized(lock) { sentAt[s] = now }
         val rc = try {

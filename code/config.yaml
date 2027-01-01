@@ -17,10 +17,12 @@ led:
   invert: false
   channel: 0
   duration: 0.5  # How long LED stays lit (seconds)
+  fade_ms: 150  # A person who leaves the scene fades out over this long (0 = switch off at once)
   
 # LED Colors (RGB)
 colors:
-  target: [12, 24, 244]  # Blue for detected person
+  target: [12, 24, 244]  # Blue: bright level, "watch out" (also every target from a v1 detector)
+  seen: [4, 8, 85]  # Dim level, "seen": about 35% of target, no neighbours. Tune in the car at night
   neighbor: [0, 255, 0]  # Green for neighboring LEDs
   neighbor_dimming: 0.5  # Factor to dim neighboring LEDs
   idle: [40, 16, 0]  # Dim marker shown when no detector is connected

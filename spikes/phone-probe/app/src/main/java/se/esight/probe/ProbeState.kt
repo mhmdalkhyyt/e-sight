@@ -64,7 +64,15 @@ class ProbeFrame(
     val bitmap: Bitmap, val size: Int, val boxes: List<Box>,
     /** The picture inside the letterboxed square (input pixels), so the grey bars can be cut off. */
     val contentX0: Float = 0f, val contentY0: Float = 0f, val contentW: Float = size.toFloat(), val contentH: Float = size.toFloat(),
+    /** What the calm LED rules did with each person (null = draw [boxes] as before). */
+    val marks: List<Mark>? = null,
 )
+
+/**
+ * One person as the calm LED rules left it: [level] 1 bright, 0 dim, -1 not shown; [why] is the
+ * trace reason (warn:dist, seen:near, far, merged:3, ...); [led] the estimated LED or -1.
+ */
+class Mark(val box: Box, val level: Int, val why: String, val led: Int, val distM: Float)
 
 /** Live numbers shown on screen and written to the log. */
 data class ProbeStats(

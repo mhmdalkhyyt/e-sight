@@ -24,6 +24,7 @@ fun main(argv: Array<String>) {
     val total = ClipStats.total(results)
     println("-".repeat(100))
     println(total.line("     ", args.replay))
+    println(total.calmLine())
     args.csv?.let { ClipStats.writeCsv(it, results); println("Per-clip CSV: $it") }
     args.trace?.let { println("Trace: $it") }
     exitProcess(0)
@@ -53,7 +54,7 @@ private fun runVideos(args: Args, settings: Settings): List<ClipStats> {
     require(model.size == settings.modelSize) { "Model ${modelFile.name} has input ${model.size}, settings say ${settings.modelSize}" }
     val letterboxer = RgbLetterboxer(model.size)
     val trace = args.trace?.let { it.absoluteFile.parentFile?.mkdirs(); PrintWriter(it.bufferedWriter()) }
-    val link = args.send?.let { LinkSender(it.first, it.second, settings.ttlMs) }
+    val link = args.send?.let { LinkSender(it.first, it.second, settings.ttlMs, settings.linkVersion) }
     val start = System.nanoTime()
     fun ms() = (System.nanoTime() - start) / 1_000_000
     trace?.println("{\"t\":\"run\",\"v\":${Trace.VERSION},\"src\":\"pc\",\"utc\":\"${Instant.now()}\",\"app\":\"esight-sim\"," +
@@ -62,6 +63,7 @@ private fun runVideos(args: Args, settings: Settings): List<ClipStats> {
     try {
         args.inputs.forEachIndexed { ci, file ->
             val st = ClipStats(file.name)
+            brain.reset() // new clip: no tracks carried over
             VideoReader(file).use { v ->
                 trace?.println("{\"t\":\"clip\",\"ms\":${ms()},\"clip\":${ci + 1},\"of\":${args.inputs.size},\"name\":\"${Trace.esc(file.name)}\",\"w\":${v.width},\"h\":${v.height}}")
                 val frameNs = 1e9 / v.fps
@@ -73,10 +75,11 @@ private fun runVideos(args: Args, settings: Settings): List<ClipStats> {
                     model.run()
                     val inferMs = (System.nanoTime() - ti) / 1e6
                     val d = brain.decide(model.output, model.numAnchors, lb.content, f.ptsMs)
-                    val seq = link?.send(d.wire) ?: -1
+                    val seq = link?.send(d.wire, d.overflow) ?: -1
                     st.add(d, f.ptsMs, inferMs)
                     trace?.println("{\"t\":\"f\",\"ms\":${ms()},\"clip\":${ci + 1},\"fi\":${f.index},\"pts\":${f.ptsMs},\"inf\":${Trace.f1(inferMs.toFloat())}," +
                         "${Trace.decisionFields(d, lb.content)},\"seq\":$seq}")
+                    trace?.let { t -> Trace.eventLines(d, "\"ms\":${ms()},\"clip\":${ci + 1},\"fi\":${f.index},\"pts\":${f.ptsMs}").forEach(t::println) }
                     if (args.realtime) {
                         val wait = ((t0 + (f.index + 1) * frameNs - System.nanoTime()) / 1e6).toLong()
                         if (wait > 0) Thread.sleep(wait)
@@ -85,6 +88,7 @@ private fun runVideos(args: Args, settings: Settings): List<ClipStats> {
             }
             results += st
             println(st.line(String.format("[%d/%d]", ci + 1, args.inputs.size), false))
+            println(st.calmLine())
         }
     } finally {
         trace?.close(); link?.close(); model.close()
@@ -107,7 +111,8 @@ private fun replay(args: Args, settings: Settings): List<ClipStats> {
         for (file in args.inputs) {
             var cur: ClipStats? = null
             var runConf = settings.conf
-            fun finish() { cur?.let { results += it; println(it.line(String.format("[%d]", results.size), true)) }; cur = null }
+            var aspect: Float? = null
+            fun finish() { cur?.let { results += it; println(it.line(String.format("[%d]", results.size), true)); println(it.calmLine()) }; cur = null }
             file.forEachLine { raw ->
                 if (raw.isBlank()) return@forEachLine
                 val o = try { JSONObject(raw) } catch (_: Exception) { return@forEachLine }
@@ -122,6 +127,9 @@ private fun replay(args: Args, settings: Settings): List<ClipStats> {
                     }
                     "clip" -> {
                         finish()
+                        brain.reset()
+                        val w = o.optDouble("w", 0.0); val h = o.optDouble("h", 0.0)
+                        aspect = if (w > 0 && h > 0) (w / h).toFloat() else null
                         cur = ClipStats("${file.nameWithoutExtension}:${o.optString("name", "clip ${o.optInt("clip")}")}")
                         out?.println(raw)
                     }
@@ -137,16 +145,21 @@ private fun replay(args: Args, settings: Settings): List<ClipStats> {
                             val fate = if (a.length() > 5) a.getString(5) else if (b.conf >= runConf) Fate.SHOWN else Fate.LOW
                             if (fate == Fate.SHOWN) loggedShown += key(b)
                         }
-                        val d = brain.decide(boxes, unit, o.optLong("pts", 0))
+                        // Logged GPS speed replays as logged; assumed speed follows the current settings.
+                        val spd = o.optJSONArray("spd")
+                        val speed = if (spd != null && spd.optInt(1, 1) == 0 && !spd.isNull(0)) spd.getDouble(0).toFloat() else null
+                        val d = brain.decide(boxes, unit, o.optLong("pts", 0), speed, aspect)
                         st.add(d, o.optLong("pts", 0), o.optDouble("inf", 0.0))
                         if (d.targets.map { key(it.box) }.sorted() != loggedShown.sorted()) st.changed++
                         if (out != null) {
                             val keep = JSONObject(raw)
-                            for (k in listOf("det", "led", "tg")) keep.remove(k)
+                            for (k in listOf("det", "led", "tg", "trk", "spd")) keep.remove(k)
                             val s = keep.toString()
                             out.println(s.substring(0, s.length - 1) + "," + Trace.decisionFields(d, unit) + "}")
+                            Trace.eventLines(d, "\"clip\":${o.optInt("clip")},\"fi\":${o.optInt("fi")},\"pts\":${o.optLong("pts", 0)}").forEach(out::println)
                         }
                     }
+                    "ev" -> {} // recomputed above with the current settings
                     else -> out?.println(raw)
                 }
             }

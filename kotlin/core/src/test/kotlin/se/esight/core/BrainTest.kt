@@ -5,7 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrainTest {
-    private val s = Settings.DEFAULT
+    // The old behaviour (every shown box is a target at once); the calm rules are tested in CalmTest.
+    private val s = Settings.DEFAULT.overriding(mapOf("policy.mode" to "all"))
 
     @Test
     fun defaultsMatchThePhoneApp() {
@@ -73,8 +74,9 @@ class BrainTest {
         assertEquals(-17.5f, d.targets[1].bearingDeg, 1e-3f)
         assertEquals(listOf(35, 14), d.estimatedLeds) // int(0.6 * 59), int(0.25 * 59)
         val w = d.wire
-        assertEquals(WireTarget(1, 70, 4, 128), w[0]) // width 20/640*70 = 2.19 deg -> 4 half-degrees
-        assertEquals(2, w[1].trackId)
+        // Track ids come from the tracker (calm-led-rules): tracks start in score order, so the left one is 1.
+        assertEquals(WireTarget(2, 70, 4, 128), w[0]) // width 20/640*70 = 2.19 deg -> 4 half-degrees
+        assertEquals(1, w[1].trackId)
     }
 
     @Test
@@ -86,16 +88,8 @@ class BrainTest {
         val few = Brain(s.overriding(mapOf("detect.max_det" to "1"))).decide(listOf(boxes[0], Box(0.5f, 0.1f, 0.6f, 0.4f, 0.6f)), content, 0)
         assertEquals(listOf(Fate.SHOWN, Fate.MAX_DET), few.detections.map { it.fate })
         val line = Trace.decisionFields(d, content)
-        assertEquals("\"det\":[[0.100,0.100,0.200,0.400,0.800,\"shown\"],[0.600,0.100,0.650,0.300,0.200,\"low\"]],\"led\":[8],\"tg\":[[0,1,-24.5,7.0,8]]", line)
-    }
-
-    @Test
-    fun policyHookSeesTargets() {
-        val onlyFirst = ScenePolicy { t, _ -> t.drop(1).associate { it.trackId to "test" } }
-        val content = Letterbox(640, 640, 640).content
-        val d = Brain(s, onlyFirst).decide(listOf(Box(0f, 0f, 10f, 10f, 0.9f), Box(300f, 0f, 340f, 10f, 0.9f)), content, 0)
-        assertEquals(1, d.targets.size)
-        assertEquals(2, d.boxes.size)
-        assertEquals(listOf(Fate.SHOWN, "policy:test").sorted(), d.detections.map { it.fate }.sorted())
+        val head = "\"det\":[[0.100,0.100,0.200,0.400,0.800,\"shown\"],[0.600,0.100,0.650,0.300,0.200,\"low\"]],\"led\":[8],\"tg\":[[0,1,-24.5,7.0,8,1]],\"trk\":["
+        assert(line.startsWith(head)) { line }
+        assert(line.contains("\"spd\":[13.9,1,")) { line }
     }
 }

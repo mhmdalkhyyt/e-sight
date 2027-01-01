@@ -22,16 +22,12 @@ class TraceFormatTest {
     }
 
     @Test fun frameLineIncludesDecisionFatesAndTargets() {
-        val brain = se.esight.core.Brain(
-            se.esight.core.Settings.DEFAULT,
-            se.esight.core.ScenePolicy { targets, _ ->
-                targets.filter { it.conf < 0.5f }.associate { it.trackId to "far" }
-            },
-        )
+        // Calm LED rules with one-frame confirmation, so a single frame decides.
+        val brain = se.esight.core.Brain(se.esight.core.Settings.DEFAULT.overriding(mapOf("track.confirm" to "1")))
         val content = se.esight.core.Content(0f, 140f, 640f, 360f)
         val boxes = listOf(
-            se.esight.core.Box(288f, 200f, 352f, 400f, 0.80f), // centre: shown
-            se.esight.core.Box(64f, 200f, 128f, 400f, 0.40f),  // hidden by policy
+            se.esight.core.Box(288f, 200f, 352f, 400f, 0.80f), // centre, about 7 m ahead: shown bright
+            se.esight.core.Box(20f, 300f, 26f, 308f, 0.40f),   // tiny, far to the left: hidden as far
             se.esight.core.Box(500f, 200f, 560f, 400f, 0.20f), // below conf: low
         )
         val decision = brain.decide(boxes, content, 1000L)

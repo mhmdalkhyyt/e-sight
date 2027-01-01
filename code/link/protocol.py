@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """
-Detection-link message, version 1.
+Detection-link message, versions 1 and 2.
 
 Byte layout (little-endian), see docs/detection-link.md:
 
     header, 6 bytes:  u8 version | u8 flags | u16 seq | u16 ttl_ms
-    per target, 5 bytes: u8 track_id | i16 bearing (0.1 deg, negative = left)
+    per target, 5 bytes (v1) or 6 bytes (v2):
+                         u8 track_id | i16 bearing (0.1 deg, negative = left)
                          | u8 width (0.5 deg) | u8 confidence (0..255 = 0..1)
+                         | v2 only: u8 level (0 = seen/dim, 1 = warn/bright)
+
+Version 1 targets have no level and count as warn (bright), as before v2.
 
 A message holds 0 to 8 targets; the count follows from the length. Each
 message is the whole current scene, and an empty message is the heartbeat.
@@ -18,11 +22,17 @@ import struct
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-VERSION = 1
+VERSION = 1          # the version echoes start with; encode() defaults to it
+VERSIONS = (1, 2)    # versions this node decodes
 HEADER = struct.Struct('<BBHH')
-TARGET = struct.Struct('<BhBB')
+TARGET = struct.Struct('<BhBB')      # v1
+TARGET_V2 = struct.Struct('<BhBBB')  # v2: + level
+TARGETS = {1: TARGET, 2: TARGET_V2}
 MAX_TARGETS = 8
-MAX_SIZE = HEADER.size + MAX_TARGETS * TARGET.size  # 46 bytes
+MAX_SIZE = HEADER.size + MAX_TARGETS * TARGET_V2.size  # 54 bytes (v1: 46)
+
+LEVEL_SEEN = 0  # dim: seen, relevant
+LEVEL_WARN = 1  # bright: watch out; also every v1 target and unknown levels
 
 FLAG_OVERFLOW = 0x01  # more than MAX_TARGETS people were tracked
 FLAG_DEGRADED = 0x02  # sender is throttling (heat) or running a lighter model
@@ -59,7 +69,8 @@ class VersionError(ProtocolError):
     """The message is from a protocol version this receiver doesn't support"""
 
     def __init__(self, version: int):
-        super().__init__(f"unsupported detection-link version {version} (this node speaks {VERSION})")
+        super().__init__(f"unsupported detection-link version {version} "
+                         f"(this node speaks {', '.join(map(str, VERSIONS))})")
         self.version = version
 
 
@@ -69,6 +80,7 @@ class Target:
     bearing: float     # degrees, negative = left of straight ahead
     width: float = 0.0  # angular width in degrees
     confidence: float = 1.0
+    level: int = LEVEL_WARN  # 0 seen (dim), 1 warn (bright); v1 messages are always warn
 
 
 @dataclass
@@ -77,6 +89,7 @@ class Scene:
     ttl_ms: int = 300
     flags: int = 0
     targets: List[Target] = field(default_factory=list)
+    version: int = VERSION  # wire version to encode with (decode sets the received one)
 
 
 def _clamp(v: int, lo: int, hi: int) -> int:
@@ -93,13 +106,19 @@ def encode(scene: Scene) -> bytes:
     if len(targets) > MAX_TARGETS:
         targets = sorted(targets, key=lambda t: abs(t.bearing))[:MAX_TARGETS]
         flags |= FLAG_OVERFLOW
-    out = bytearray(HEADER.pack(VERSION, flags & 0xFF, scene.seq & 0xFFFF,
+    if scene.version not in VERSIONS:
+        raise VersionError(scene.version)
+    out = bytearray(HEADER.pack(scene.version, flags & 0xFF, scene.seq & 0xFFFF,
                                 _clamp(int(scene.ttl_ms), 0, 0xFFFF)))
     for t in targets:
-        out += TARGET.pack(t.track_id & 0xFF,
-                           _clamp(round(t.bearing * 10), -1800, 1800),
-                           _clamp(round(t.width * 2), 0, 255),
-                           _clamp(round(t.confidence * 255), 0, 255))
+        fields = (t.track_id & 0xFF,
+                  _clamp(round(t.bearing * 10), -1800, 1800),
+                  _clamp(round(t.width * 2), 0, 255),
+                  _clamp(round(t.confidence * 255), 0, 255))
+        if scene.version == 1:
+            out += TARGET.pack(*fields)
+        else:
+            out += TARGET_V2.pack(*fields, _clamp(int(t.level), 0, 255))
     return bytes(out)
 
 
@@ -108,22 +127,25 @@ def decode(data: bytes) -> Scene:
     Decode a message.
 
     Raises:
-        VersionError: the version byte is not VERSION
-        ProtocolError: the length is not 6 + 5*N with N <= 8
+        VersionError: the version byte is not in VERSIONS
+        ProtocolError: the length is not 6 + 5*N (v1) or 6 + 6*N (v2) with N <= 8
     """
     if len(data) < HEADER.size:
         raise ProtocolError(f"message too short ({len(data)} bytes)")
     version, flags, seq, ttl_ms = HEADER.unpack_from(data)
-    if version != VERSION:
+    if version not in VERSIONS:
         raise VersionError(version)
+    fmt = TARGETS[version]
     body = len(data) - HEADER.size
-    if body % TARGET.size or body // TARGET.size > MAX_TARGETS:
-        raise ProtocolError(f"bad message length {len(data)}")
+    if body % fmt.size or body // fmt.size > MAX_TARGETS:
+        raise ProtocolError(f"bad message length {len(data)} for version {version}")
     targets = []
-    for off in range(HEADER.size, len(data), TARGET.size):
-        track_id, bearing, width, conf = TARGET.unpack_from(data, off)
-        targets.append(Target(track_id, bearing / 10.0, width / 2.0, conf / 255.0))
-    return Scene(seq, ttl_ms, flags, targets)
+    for off in range(HEADER.size, len(data), fmt.size):
+        f = fmt.unpack_from(data, off)
+        # Reserved levels (>1) show as warn: never dimmer than the sender may have meant
+        level = LEVEL_WARN if version == 1 or f[4] > LEVEL_WARN else f[4]
+        targets.append(Target(f[0], f[1] / 10.0, f[2] / 2.0, f[3] / 255.0, level))
+    return Scene(seq, ttl_ms, flags, targets, version)
 
 
 @dataclass
@@ -183,8 +205,14 @@ def _check_vectors() -> int:
             scene = decode(data)
             got = {'seq': scene.seq, 'ttl_ms': scene.ttl_ms, 'flags': scene.flags,
                    'targets': [[t.track_id, round(t.bearing * 10), round(t.width * 2),
-                                round(t.confidence * 255)] for t in scene.targets]}
-            ok = 'error' not in v and got == v['decoded'] and encode(scene) == data
+                                round(t.confidence * 255)] + ([t.level] if scene.version == 2 else [])
+                               for t in scene.targets]}
+            if scene.version != 1:
+                got['version'] = scene.version
+            want = v.get('decoded')
+            ok = 'error' not in v and got == want
+            if ok and v.get('reencodes', True):
+                ok = encode(scene) == data
         except ProtocolError as e:
             got = f"{type(e).__name__}"
             ok = v.get('error') == got
