@@ -51,10 +51,11 @@ def create_default_config() -> dict:
         'led': {
             'count': 60, 'pin': 18, 'brightness': 5,
             'frequency': 800000, 'dma': 10, 'invert': False,
-            'channel': 0, 'duration': 0.5
+            'channel': 0, 'duration': 0.5, 'fade_ms': 150
         },
         'colors': {
             'target': [12, 24, 244],
+            'seen': [4, 8, 85],
             'neighbor': [0, 255, 0],
             'neighbor_dimming': 0.5,
             'idle': [40, 16, 0]

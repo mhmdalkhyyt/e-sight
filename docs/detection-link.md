@@ -1,4 +1,4 @@
-# Detection link, version 1
+# Detection link, versions 1 and 2
 
 The message a detector node (the phone app, or the PC simulator) sends to the
 LED node (the Pi). Code: `code/link/protocol.py`. Test vectors shared with the
@@ -12,7 +12,7 @@ follows from the length; any other length is invalid and dropped.
 
 | Offset | Type | Field | Notes |
 |---|---|---|---|
-| 0 | u8 | version | `1`. A receiver drops other versions and logs once |
+| 0 | u8 | version | `1` or `2`. A receiver drops other versions and logs once |
 | 1 | u8 | flags | bit0 overflow (more than 8 tracked), bit1 degraded (heat/lighter model), bit2 test data; others 0 |
 | 2 | u16 | seq | +1 per message, wraps at 65535 |
 | 4 | u16 | ttl_ms | how long the targets stay valid; default 300 |
@@ -28,6 +28,24 @@ Then per target:
 
 With more than 8 people the sender keeps the 8 nearest to straight ahead and
 sets the overflow flag.
+
+### Version 2: urgency level
+
+OpenSpec change `calm-led-rules`. Same header with `version = 2`; each target
+has one more byte, so a message is `6 + 6*N` bytes (6 to 54):
+
+| Offset | Type | Field | Notes |
+|---|---|---|---|
+| +5 | u8 | level | `0` seen (dim, no neighbours), `1` warn (bright, as v1). Other values are reserved and shown as `1` |
+
+The LED node accepts both versions; every version 1 target is shown bright.
+The echo is the received header, so a version 2 echo starts with `0x02`
+(a status still starts with `0x81`). Vectors: `v2_*` in `vectors.json`, where
+`decoded.version` is 2 and each target has a fifth field, the level.
+
+On the Pi, a target missing from the next scene fades out over `led.fade_ms`
+(150 ms, never past its TTL) instead of switching off; on link timeout every
+target switches off at once. Dim colour: `colors.seen`.
 
 ## Rules
 

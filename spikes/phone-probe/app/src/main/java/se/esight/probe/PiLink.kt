@@ -35,3 +35,14 @@ interface PiLink {
     /** Return link metrics for the current window and optionally reset RTT samples. */
     fun snapshot(resetWindow: Boolean): BleStats
 }
+
+/** Detection-link settings shared by every transport (calm-led-rules): version 2 carries dim/bright per person. */
+object LinkWire {
+    /** Version to encode: 2, or 1 for a Pi that doesn't read version 2 yet (setting link.version). */
+    @Volatile var version: Int = se.esight.core.Settings.DEFAULT.linkVersion
+    /** Set when more people warn than fit on the strip: the overflow flag. */
+    @Volatile var overflow: Boolean = false
+
+    fun flags(test: Boolean): Int =
+        (if (test) se.esight.core.Protocol.FLAG_TEST else 0) or (if (overflow) se.esight.core.Protocol.FLAG_OVERFLOW else 0)
+}

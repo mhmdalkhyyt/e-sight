@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "note": "Shared by code/link/protocol.py and the Android app tests. Target fields are raw wire units: [track_id, bearing in 0.1 deg, width in 0.5 deg, confidence 0..255]. status_vectors: Pi status messages (28 bytes, first byte 0x81); lit = target LED indices from the bitmap.",
+  "version": 2,
+  "note": "Shared by code/link/protocol.py and the Android app tests. Target fields are raw wire units: [track_id, bearing in 0.1 deg, width in 0.5 deg, confidence 0..255] and, for version 2 (decoded.version = 2), a fifth field level (0 seen/dim, 1 warn/bright). reencodes=false: decoding then encoding does not give the same bytes. status_vectors: Pi status messages (28 bytes, first byte 0x81); lit = target LED indices from the bitmap.",
   "vectors": [
     {
       "name": "heartbeat",
@@ -158,10 +158,152 @@
       }
     },
     {
-      "name": "version_2",
-      "description": "Unknown major version: receiver ignores it and logs once",
-      "hex": "02002a002c01",
+      "name": "v2_heartbeat",
+      "description": "Version 2 empty scene",
+      "hex": "02000a002c01",
+      "decoded": {
+        "seq": 10,
+        "ttl_ms": 300,
+        "flags": 0,
+        "targets": [],
+        "version": 2
+      }
+    },
+    {
+      "name": "v2_mixed_levels",
+      "description": "Spec scenario: track 3 seen (dim) at -12.5 deg, track 5 warn (bright) at +3.0 deg",
+      "hex": "02000b002c010383ff03c800051e0002b401",
+      "decoded": {
+        "seq": 11,
+        "ttl_ms": 300,
+        "flags": 0,
+        "targets": [
+          [
+            3,
+            -125,
+            3,
+            200,
+            0
+          ],
+          [
+            5,
+            30,
+            2,
+            180,
+            1
+          ]
+        ],
+        "version": 2
+      }
+    },
+    {
+      "name": "v2_eight",
+      "description": "Eight targets in version 2: 54 bytes, overflow set",
+      "hex": "02010c002c0100a2fe0480000106ff048101026aff04820003ceff04830104320004840005960004850106fa00048600075e01048701",
+      "decoded": {
+        "seq": 12,
+        "ttl_ms": 300,
+        "flags": 1,
+        "targets": [
+          [
+            0,
+            -350,
+            4,
+            128,
+            0
+          ],
+          [
+            1,
+            -250,
+            4,
+            129,
+            1
+          ],
+          [
+            2,
+            -150,
+            4,
+            130,
+            0
+          ],
+          [
+            3,
+            -50,
+            4,
+            131,
+            1
+          ],
+          [
+            4,
+            50,
+            4,
+            132,
+            0
+          ],
+          [
+            5,
+            150,
+            4,
+            133,
+            1
+          ],
+          [
+            6,
+            250,
+            4,
+            134,
+            0
+          ],
+          [
+            7,
+            350,
+            4,
+            135,
+            1
+          ]
+        ],
+        "version": 2
+      }
+    },
+    {
+      "name": "v2_reserved_level",
+      "description": "Reserved level 7 is shown as warn (1); re-encoding gives level 1",
+      "hex": "02000b002c010383ff03c800051e0002b407",
+      "reencodes": false,
+      "decoded": {
+        "seq": 11,
+        "ttl_ms": 300,
+        "flags": 0,
+        "targets": [
+          [
+            3,
+            -125,
+            3,
+            200,
+            0
+          ],
+          [
+            5,
+            30,
+            2,
+            180,
+            1
+          ]
+        ],
+        "version": 2
+      }
+    },
+    {
+      "name": "version_3",
+      "description": "Unknown version: ignored and logged once",
+      "hex": "03002a002c01",
       "error": "VersionError"
+    },
+    {
+      "name": "v2_bad_length",
+      "description": "Version 2 with a 5-byte (v1-sized) target",
+      "hex": "02000d002c0101000004e6",
+      "error": "ProtocolError"
     },
     {
       "name": "too_short",

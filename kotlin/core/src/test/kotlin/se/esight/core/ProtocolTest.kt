@@ -20,12 +20,13 @@ class ProtocolTest {
             val v = vs.getJSONObject(i)
             val d = v.optJSONObject("decoded") ?: continue
             val hexStr = v.optString("hex")
-            if (d.optInt("version", 1) != 1 || hexStr.isEmpty()) continue
+            val version = d.optInt("version", 1)
+            if (hexStr.isEmpty() || !v.optBoolean("reencodes", true)) continue
             val ts = d.getJSONArray("targets")
             val targets = (0 until ts.length()).map {
-                val t = ts.getJSONArray(it); WireTarget(t.getInt(0), t.getInt(1), t.getInt(2), t.getInt(3))
+                val t = ts.getJSONArray(it); WireTarget(t.getInt(0), t.getInt(1), t.getInt(2), t.getInt(3), if (version == 2) t.getInt(4) else 1)
             }
-            val bytes = Protocol.encodeScene(d.getInt("seq"), d.getInt("ttl_ms"), d.getInt("flags"), targets)
+            val bytes = Protocol.encodeScene(d.getInt("seq"), d.getInt("ttl_ms"), d.getInt("flags"), targets, version)
             assertEquals(v.getString("name"), hexStr, bytes.toHex())
             assertEquals(d.getInt("seq"), Protocol.echoSeq(bytes.copyOf(6)))
             checked++

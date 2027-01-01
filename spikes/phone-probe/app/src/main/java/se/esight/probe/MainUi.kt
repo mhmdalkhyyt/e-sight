@@ -377,6 +377,11 @@ class OverlayView(context: Context) : View(context) {
     private val stripBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(0xD9, 0x15, 0x1A, 0x21) }
     private val stripText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.MUTED; textSize = 12f * d }
     private val estLeds = ArrayList<Int>()
+    private val dimLeds = ArrayList<Int>()
+    private val dimBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(0xB0, 0xFF, 0xB0, 0x20); style = Paint.Style.STROKE; strokeWidth = 2.5f * d }
+    private val hiddenBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(0x90, 0x9A, 0xA4, 0xB0); style = Paint.Style.STROKE; strokeWidth = 1.5f * d }
+    private val hiddenText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(0xC0, 0xC8, 0xD0, 0xD8); textSize = 12f * d }
+    private val ledDim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(0x90, 0xFF, 0xB0, 0x20) }
 
     companion object {
         /**
@@ -403,7 +408,13 @@ class OverlayView(context: Context) : View(context) {
         dst.set(left + f.contentX0 * k, top + f.contentY0 * k, left + (f.contentX0 + f.contentW) * k, top + (f.contentY0 + f.contentH) * k)
         canvas.drawBitmap(f.bitmap, src, dst, null)
         val rad = 10f * d
-        estLeds.clear()
+        estLeds.clear(); dimLeds.clear()
+        val marks = f.marks
+        if (marks != null) {
+            drawMarks(canvas, marks, left, top, k, rad)
+            if (showLeds) drawStrip(canvas)
+            return
+        }
         for (b in f.boxes) {
             r.set(left + b.x1 * k, top + b.y1 * k, left + b.x2 * k, top + b.y2 * k)
             canvas.drawRoundRect(r, rad, rad, glowPaint)
@@ -422,7 +433,39 @@ class OverlayView(context: Context) : View(context) {
         if (showLeds) drawStrip(canvas)
     }
 
-    /** The dashboard strip in miniature: amber = estimated target, teal ring = lit on the Pi. */
+    /**
+     * Calm LED rules view: bright people get the full amber box, dim ones a thinner box, and people
+     * the rules left out a thin grey box; with "Show LED targets" on, the left-out ones show why.
+     */
+    private fun drawMarks(canvas: Canvas, marks: List<Mark>, left: Float, top: Float, k: Float, rad: Float) {
+        for (m in marks) {
+            val b = m.box
+            r.set(left + b.x1 * k, top + b.y1 * k, left + b.x2 * k, top + b.y2 * k)
+            when (m.level) {
+                1 -> { canvas.drawRoundRect(r, rad, rad, glowPaint); canvas.drawRoundRect(r, rad, rad, boxPaint) }
+                0 -> canvas.drawRoundRect(r, rad, rad, dimBoxPaint)
+                else -> {
+                    if (showLeds) {
+                        canvas.drawRoundRect(r, rad, rad, hiddenBoxPaint)
+                        canvas.drawText(m.why, r.left, r.bottom + 14 * d, hiddenText)
+                    }
+                    continue
+                }
+            }
+            if (m.led >= 0) (if (m.level == 1) estLeds else dimLeds).add(m.led)
+            var label = String.format(Locale.US, "%d%%", (b.conf * 100).toInt())
+            if (showLeds) {
+                label += String.format(Locale.US, "  %s %.0f m", if (m.level == 1) "WARN" else "seen", m.distM)
+                if (m.led >= 0) label += "  LED ${m.led}" + if (piLit == null) " (est.)" else ""
+            }
+            val w = chipText.measureText(label) + 12 * d
+            val cyTop = maxOf(dst.top, r.top - 22 * d)
+            canvas.drawRoundRect(r.left, cyTop, r.left + w, cyTop + 20 * d, 10 * d, 10 * d, if (m.level == 1) chipPaint else ledDim)
+            canvas.drawText(label, r.left + 6 * d, cyTop + 15 * d, chipText)
+        }
+    }
+
+    /** The dashboard strip in miniature: amber = estimated target (faint = dim), teal ring = lit on the Pi. */
     private fun drawStrip(canvas: Canvas) {
         val n = piLedCount.coerceIn(1, 64)
         val x0 = 236 * d; val x1 = width - 140 * d
@@ -434,7 +477,7 @@ class OverlayView(context: Context) : View(context) {
         val rr = minOf(4f * d, step * 0.38f)
         for (i in 0 until n) {
             val x = x0 + i * step
-            canvas.drawCircle(x, yc + 2 * d, rr, if (i in estLeds) ledEst else ledOff)
+            canvas.drawCircle(x, yc + 2 * d, rr, if (i in estLeds) ledEst else if (i in dimLeds) ledDim else ledOff)
             if (piLit?.contains(i) == true) canvas.drawCircle(x, yc + 2 * d, rr + 3 * d, ledPi)
         }
     }
