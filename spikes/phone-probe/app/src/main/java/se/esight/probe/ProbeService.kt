@@ -104,6 +104,9 @@ class ProbeService : LifecycleService() {
     @Volatile private var lastBoxes: List<Box> = emptyList()
     /** The shared core's last decision (who to show, bearings, why), sent over BLE. */
     @Volatile private var lastDecision: se.esight.core.Decision? = null
+    /** Set when a new clip starts: the brain forgets its tracks before the next frame. */
+    @Volatile private var resetTracks = false
+    private var speed: SpeedSource? = null
     /** Shared decision code (kotlin/core), rebuilt when the model or threshold changes. */
     @Volatile private var brain = se.esight.core.Brain()
     private var lastPreviewNs = 0L
@@ -168,6 +171,7 @@ class ProbeService : LifecycleService() {
         log.event("Probe started. App ${pkg.versionName} (${pkg.longVersionCode}), device ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, trace ${trace.file.name}")
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "esight:probe").also { it.acquire() }
         power.addThermalStatusListener(thermalListener)
+        speed = SpeedSource(this) { log.event(it) }.also { sp -> main.post { sp.start() } }
         main.post(tick)
     }
 
@@ -259,6 +263,7 @@ class ProbeService : LifecycleService() {
 
     private fun onClip(index: Int, of: Int, name: String, w: Int, h: Int) {
         clipOf = of; clipName = name
+        resetTracks = true
         Reports.clearBefore()
         trace.add("{\"t\":\"clip\",\"ms\":${trace.ms()},\"clip\":$index,\"of\":$of,\"name\":${TraceLog.q(name)},\"w\":$w,\"h\":$h}")
     }
@@ -286,8 +291,13 @@ class ProbeService : LifecycleService() {
                     "model.size" to d.size.toString(),
                     "detect.conf" to thr.toString(),
                     "led.count" to leds.toString(),
-                ))).also { brain = it }
-            val decision = b.decide(candidates, d.content, f.captureNs / 1_000_000)
+                ))).also { brain = it; log.event("Brain: policy ${it.settings.policyMode}, link v${it.settings.linkVersion}, camera h ${it.settings.cameraHeightM} m pitch ${it.settings.cameraPitchDeg} deg hfov ${it.settings.hfovDeg}") }
+            if (resetTracks) { resetTracks = false; b.reset() }
+            // Video clips have no real speed: the brain assumes speed.default_kmh and logs that.
+            val gps = if (config.source == Source.CAMERA) speed?.speedMps else null
+            val decision = b.decide(candidates, d.content, f.captureNs / 1_000_000, gps)
+            LinkWire.version = b.settings.linkVersion
+            LinkWire.overflow = decision.overflow
             val boxes = decision.boxes
             lastDecision = decision
             val t3 = SystemClock.elapsedRealtimeNanos()
@@ -296,10 +306,14 @@ class ProbeService : LifecycleService() {
             lastFrameNs = t3
             val line = traceLine(f, d, decision, t3, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, (t3 - t2) / 1e6f, (t3 - f.captureNs) / 1e6f)
             trace.add(line)
+            if (decision.events.isNotEmpty()) {
+                val pos = "\"ms\":${trace.ms(t3)},\"clip\":${f.clip},\"fi\":${f.frameNo},\"pts\":${if (f.ptsUs >= 0) f.ptsUs / 1000 else -1}"
+                for (ev in se.esight.core.Trace.eventLines(decision, pos)) trace.add(ev)
+            }
             lastTrace = line; lastFi = f.frameNo; lastClip = f.clip; lastPtsUs = f.ptsUs
             if (bmp != null) {
                 lastPreviewNs = t3
-                ProbeState.frame.value = ProbeFrame(bmp, d.size, boxes, d.contentX0, d.contentY0, d.contentW, d.contentH)
+                ProbeState.frame.value = ProbeFrame(bmp, d.size, boxes, d.contentX0, d.contentY0, d.contentW, d.contentH, marks(decision))
                 Reports.offerBefore(bmp, d.contentX0, d.contentY0, d.contentW, d.contentH, f.frameNo, f.clip, f.ptsUs, trace.ms(t3), line)
             }
             if (mark != null && Reports.pending.compareAndSet(mark, null)) {
@@ -313,6 +327,23 @@ class ProbeService : LifecycleService() {
                 if (boxes.size > personsMaxLog) personsMaxLog = boxes.size
             }
         }
+    }
+
+    /** Each person as the calm rules left them, for the overlay (boxes in input pixels). */
+    private fun marks(dec: se.esight.core.Decision): List<Mark> {
+        val out = ArrayList<Mark>(dec.detections.size)
+        val byDet = HashMap<Int, se.esight.core.TrackDiag>()
+        for (k in dec.tracks) if (k.det >= 0) byDet[k.det] = k
+        dec.targets.forEachIndexed { i, t ->
+            val dist = byDet[t.det]?.distM ?: dec.tracks.firstOrNull { it.id == t.trackId }?.distM ?: Float.NaN
+            out += Mark(t.box, maxOf(0, t.level.wire), "shown", dec.estimatedLeds[i], dist)
+        }
+        val shownDets = dec.targets.map { it.det }.toSet()
+        dec.detections.forEachIndexed { i, det ->
+            if (i in shownDets || !det.fate.startsWith("policy:")) return@forEachIndexed
+            out += Mark(det.box, -1, det.fate.removePrefix("policy:"), -1, byDet[i]?.distM ?: Float.NaN)
+        }
+        return out
     }
 
     /** One "f" trace line (format in TRACE.md). Boxes are 0..1 of the picture without letterbox bars. */
@@ -593,6 +624,7 @@ class ProbeService : LifecycleService() {
             append(",\"ble\":").append(TraceLog.q(s.ble.state)).append(",\"ble_sent\":").append(s.ble.sent).append(",\"ble_lost\":").append(s.ble.lost)
             append(",\"link_tx\":").append(TraceLog.q(s.ble.transport)).append(",\"link_fb\":").append(s.ble.fallbacks)
             append(",\"rtt95\":").num(s.ble.rttP95, 1).append(",\"pi_age\":").append(s.piAgeMs)
+            append(",\"gps\":").append(TraceLog.q(speed?.describe() ?: "off"))
             append(",\"pi_lit\":").append(s.pi?.litTargets ?: -1).append(",\"radios\":").append(TraceLog.q(radiosNow)).append(",\"drops\":").append(trace.droppedTotal).append('}')
         }
     }
@@ -617,6 +649,7 @@ class ProbeService : LifecycleService() {
             val s = synchronized(pipeLock) { source.also { source = null } }
             s?.stop()
             stopLink()
+            main.post { speed?.stop() }
             synchronized(pipeLock) { detector?.close(); detector = null }
             if (startedNs != 0L) {
                 log.event("Probe stopped after ${(SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000_000L} s, $stalls stalls, ${trace.droppedTotal} trace lines dropped")

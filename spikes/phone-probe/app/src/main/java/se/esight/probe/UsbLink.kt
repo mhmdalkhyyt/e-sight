@@ -271,7 +271,7 @@ class UsbLink(
         if (!active || state != "connected") return false
         val s = seq and 0xFFFF
         synchronized(lock) { this.seq = (s + 1) and 0xFFFF }
-        val bytes = Protocol.encodeScene(s, BleLink.TTL_MS, if (test) Protocol.FLAG_TEST else 0, targets)
+        val bytes = Protocol.encodeScene(s, BleLink.TTL_MS, LinkWire.flags(test), targets, LinkWire.version)
         val now = clockNs()
         synchronized(lock) { sentAt[s] = now }
         val ok = sendRaw(socket, bytes, target)

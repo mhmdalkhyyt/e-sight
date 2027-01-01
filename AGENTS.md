@@ -21,7 +21,7 @@ code/                    the Pi's LED node, plus the PC dev simulator in code/de
   esight.py              entry point for run.sh and the service: starts led_node.py
   esight_config.py       load_config() (fills missing keys from defaults) + create_default_config()
   led_node.py            detection-link messages in -> BearingMapper -> LEDDisplay.show_scene, link watchdog, status reply
-  link/                  detection link: protocol.py (v1 scene + Pi status encode/decode, BLE UUIDs), vectors.json (shared test vectors),
+  link/                  detection link: protocol.py (v1/v2 scene + Pi status encode/decode, BLE UUIDs), vectors.json (shared test vectors),
                          udp.py (receiver with echo + ESIG USB discovery reply, sender), ble.py (optional `bless` GATT server, untested on a Pi),
                          multi.py (MultiReceiver for `auto` mode: USB/UDP + optional BLE simultaneously)
   esight_log.py          setup_logging(): rotating size-capped log in code/logs/ (stdout/stderr copied), crash + segfault capture,
@@ -110,6 +110,6 @@ Merged: LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-
 
 - OpenSpec change `split-phone-detector-pi-led` (not archived): Pi LED node (#13) and all-on-Pi cleanup (#15) are merged; the phone test app and BLE spikes (steps 1-2) are open in PR #14.
 - OpenSpec change `shared-decision-core`: `kotlin/core` and `kotlin/sim` (Windows PC runner verified on `video_0001.mp4`), phone app using `Trace.decisionFields`, and retirement of the old Python simulator.
-- OpenSpec change `calm-led-rules` (draft PR #16): planned tracker, distance/urgency, wire v2, Pi levels/fade.
+- OpenSpec change `calm-led-rules` (plan #16 merged): tracker, distance/urgency, levels, at most 3 marks in `kotlin/core` (`Tracker.kt`, `Calm.kt`, `policy.mode` calm|all), detection link v2 (level byte), Pi dim/bright + fade, GPS speed in the app (versionCode 11). Not yet measured on the JAAD clips; not run on a Pi or in the car.
 - The LED node, the log and the BLE transport have not run on a real Pi yet. Nothing of the old all-on-Pi speed work was ever measured on a Pi.
 - A Rust rewrite was ruled out on 2026-12-31; don't propose it again.

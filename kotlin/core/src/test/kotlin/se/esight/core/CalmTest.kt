@@ -171,5 +171,16 @@ class CalmTest {
         assertEquals(1, Protocol.echoSeq(bytes.copyOf(6)))
     }
 
+    /** Same boxes as the phone app's TraceFormatTest, which can't run without Android here. */
+    @Test fun phoneTraceFormatScenario() {
+        val brain = Brain(s.overriding(mapOf("track.confirm" to "1")))
+        val content = Content(0f, 140f, 640f, 360f)
+        val d = brain.decide(listOf(Box(288f, 200f, 352f, 400f, 0.80f), Box(20f, 300f, 26f, 308f, 0.40f), Box(500f, 200f, 560f, 400f, 0.20f)), content, 1000L)
+        assertEquals(listOf("shown", "policy:far", "low"), d.detections.map { it.fate })
+        assertEquals(1, d.targets.size)
+        assertEquals(0, d.targets[0].det)
+        assertEquals(29, d.estimatedLeds[0])
+    }
+
     @Suppress("unused") private fun atanDeg(v: Float) = Math.toDegrees(atan(v).toDouble())
 }

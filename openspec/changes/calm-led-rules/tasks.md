@@ -12,16 +12,16 @@ Base the code work on branch `claude/project-thread-m9vq21` (shared Kotlin core)
 
 ## 2. Core: tracker and estimates
 
-- [ ] 2.1 `Tracker.kt` (greedy IoU, constant-velocity prediction, low boxes keep tracks alive, confirm 2 of 3, coast 500 ms, ids 1..255); run it in `Brain.decide` before the policy; verify with unit tests for gaps, crossings and id reuse
-- [ ] 2.2 Distance (height and feet cues, bottom-edge rule), TTC from box growth, sideways offset and speed, warn distance from speed; verify the spec scenarios (child at 15 m, 35 m at 50 km/h) as unit tests
-- [ ] 2.3 Add all new keys with the starting values from design.md to `esight.properties` and `Settings` validation; verify `gradle :core:test`
+- [x] 2.1 `Tracker.kt` (greedy IoU, constant-velocity prediction, low boxes keep tracks alive, confirm 2 of 3, coast 500 ms, ids 1..255); run it in `Brain.decide` before the policy; verify with unit tests for gaps, crossings and id reuse
+- [x] 2.2 Distance (height and feet cues, bottom-edge rule), TTC from box growth, sideways offset and speed, warn distance from speed; verify the spec scenarios (child at 15 m, 35 m at 50 km/h) as unit tests
+- [x] 2.3 Add all new keys with the starting values from design.md to `esight.properties` and `Settings` validation; verify `gradle :core:test`
 
 ## 3. Core: policy and logging
 
-- [ ] 3.1 Reshape `ScenePolicy` (input with tracks, aspect, frame time, speed; output with levels, hide reasons, groups, diagnostics); `ShowAll` = `policy.mode=all`; verify `all` reproduces today's shown boxes on 5 clips
-- [ ] 3.2 Calm policy: levels, hysteresis, merge, rank to 3, fail toward warning; verify the spec scenarios as unit tests
-- [ ] 3.3 Trace: additive `trk` field, `ev` lines, `sum` per clip; replay gives identical decisions; document in `spikes/phone-probe/TRACE.md`
-- [ ] 3.4 Wire v2 in `Protocol.kt` with `link.version`; verify against the shared vectors
+- [x] 3.1 Reshape `ScenePolicy` (input with tracks, aspect, frame time, speed; output with levels, hide reasons, groups, diagnostics); `ShowAll` = `policy.mode=all`; verify `all` reproduces today's shown boxes on 5 clips
+- [x] 3.2 Calm policy: levels, hysteresis, merge, rank to 3, fail toward warning; verify the spec scenarios as unit tests
+- [x] 3.3 Trace: additive `trk` field, `ev` lines, `sum` per clip; replay gives identical decisions; document in `spikes/phone-probe/TRACE.md`
+- [x] 3.4 Wire v2 in `Protocol.kt` with `link.version`; verify against the shared vectors
 
 ## 4. Measure on JAAD clips
 
@@ -30,7 +30,7 @@ Base the code work on branch `claude/project-thread-m9vq21` (shared Kotlin core)
 
 ## 5. Phone app
 
-- [ ] 5.1 Pass GPS speed to the brain, draw levels in "Show LED targets", send v2; build and hand over through `phone-probe-latest`
+- [x] 5.1 Pass GPS speed to the brain, draw levels in "Show LED targets", send v2; build and hand over through `phone-probe-latest`
 - [ ] 5.2 Switch defaults to `calm` and `link.version=2` once 4.2 shows no new misses
 
 ## Workflow follow-up

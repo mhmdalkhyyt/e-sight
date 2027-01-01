@@ -186,7 +186,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun start() {
-        val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS)
+        // Location: the car's GPS speed sets the warning distance of the calm LED rules (optional; denied = 50 km/h assumed).
+        val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ACCESS_FINE_LOCATION)
         if (config.linkMode.usesBle) perms += listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         askPermissions.launch(perms.toTypedArray())
     }
