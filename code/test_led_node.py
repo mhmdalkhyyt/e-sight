@@ -47,6 +47,11 @@ class Strip:
         return [i for i, c in enumerate(self.shown) if c]
 
 
+def msg2(seq, *targets, ttl=300):
+    """Version 2 message from (bearing, level) pairs"""
+    return encode(Scene(seq, ttl, 0, [Target(i, b, level=lv) for i, (b, lv) in enumerate(targets)], 2))
+
+
 def msg(seq, *bearings, ttl=300, version=None):
     data = encode(Scene(seq, ttl, 0, [Target(i, b) for i, b in enumerate(bearings)]))
     return data if version is None else bytes([version]) + data[1:]
@@ -86,7 +91,10 @@ class NodeTest(unittest.TestCase):
         self.assertEqual(self.targets(), [10, 40])
         c = -30 + 25 / 59 * 60
         self.assertEqual(m.led_for(c), 25)
-        lit = self.step(0.03, msg(2, c))
+        self.step(0.03, msg(2, c))
+        self.assertEqual(self.targets(), [25])  # 10 and 40 are fading out (calm-led-rules)
+        self.assertEqual(self.display.shown_targets(), [25])
+        lit = self.step(0.16)  # fade over
         self.assertEqual(lit, [24, 25, 26])
 
     # led-hud: Bearing to LED calibration
@@ -248,6 +256,75 @@ class ProtocolTest(unittest.TestCase):
     def test_version_error_type(self):
         with self.assertRaises(VersionError):
             decode(bytes([3, 0, 0, 0, 0, 0]))
+
+
+class LevelTest(unittest.TestCase):
+    """openspec/changes/calm-led-rules: led-hud and detection-link deltas"""
+    setUp = NodeTest.setUp
+    step = NodeTest.step
+    targets = NodeTest.targets
+
+    def colour(self, i):
+        return self.strip.shown[i]
+
+    # detection-link: Target urgency level / Mixed levels; led-hud: Dim and bright together
+    def test_mixed_levels(self):
+        self.step(0, msg2(1, (-20.0, 0), (0.0, 1)))
+        dim, bright = self.node.mapper.led_for(-20.0), self.node.mapper.led_for(0.0)
+        self.assertEqual(self.colour(dim), self.display.seen_color)
+        self.assertEqual(self.colour(dim - 1), 0)  # no neighbours around a dim target
+        self.assertEqual(self.colour(dim + 1), 0)
+        self.assertEqual(self.colour(bright), self.display.target_color)
+        self.assertEqual(self.colour(bright - 1), self.display.neighbor_color)
+        self.assertEqual(self.display.shown_levels(), {dim: 0, bright: 1})
+
+    # detection-link: Older phone app; led-hud: Old detector without levels
+    def test_v1_is_bright(self):
+        self.step(0, msg(1, 0.0))
+        self.assertEqual(self.targets(), [self.node.mapper.led_for(0.0)])
+
+    def test_level_rises_on_next_scene(self):
+        led = self.node.mapper.led_for(0.0)
+        self.step(0, msg2(1, (0.0, 0)))
+        self.assertEqual(self.colour(led), self.display.seen_color)
+        self.step(0.05, msg2(2, (0.0, 1)))
+        self.assertEqual(self.colour(led), self.display.target_color)
+
+    # led-hud: Fade-out / Person no longer reported
+    def test_fade_out(self):
+        led = self.node.mapper.led_for(0.0)
+        self.step(0, msg2(1, (0.0, 1)))
+        self.step(0.05, msg2(2))  # empty: the person has left
+        first = self.colour(led)
+        self.assertNotEqual(first, 0)
+        self.assertNotEqual(first, self.display.target_color)  # dimmer at once
+        self.assertEqual(self.display.shown_targets(), [])  # not reported as lit
+        self.step(0.1, msg2(3))
+        later = self.colour(led)
+        self.assertLess(later & 0xFF, first & 0xFF)  # still fading (blue channel)
+        self.step(0.06, msg2(4))  # 160 ms after it left
+        self.assertEqual(self.strip.lit(), [])
+
+    def test_fade_never_past_ttl(self):
+        led = self.node.mapper.led_for(0.0)
+        self.step(0, msg2(1, (0.0, 1), ttl=100))
+        self.step(0.05, msg2(2, ttl=100))  # fade would end at 200 ms, TTL ends at 100 ms
+        self.assertNotEqual(self.colour(led), 0)
+        self.step(0.051)
+        self.assertEqual(self.strip.lit(), [])
+
+    # led-hud: Fade-out / Link lost
+    def test_link_lost_no_fade(self):
+        self.step(0, msg2(1, (0.0, 1)))
+        self.step(0.4, msg2(2, (0.0, 1)))
+        self.step(0.51)  # link timeout: off at once
+        self.assertEqual([i for i in self.strip.lit() if i != self.idle_led], [])
+
+    def test_reserved_level_is_bright(self):
+        data = bytearray(msg2(1, (0.0, 0)))
+        data[-1] = 9
+        self.step(0, bytes(data))
+        self.assertEqual(self.targets(), [self.node.mapper.led_for(0.0)])
 
 
 class UdpTest(unittest.TestCase):

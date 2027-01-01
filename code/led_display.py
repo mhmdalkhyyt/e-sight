@@ -34,12 +34,19 @@ class LEDDisplay:
         self.target_color = Color(*config['colors']['target'])
         self.neighbor_color = Color(*dim_color(tuple(config['colors']['neighbor']),
                                                config['colors']['neighbor_dimming']))
+        self.target_rgb = tuple(config['colors']['target'])
+        self.neighbor_rgb = dim_color(tuple(config['colors']['neighbor']), config['colors']['neighbor_dimming'])
+        self.seen_rgb = tuple(config['colors'].get('seen', (4, 8, 85)))
+        self.seen_color = Color(*self.seen_rgb)
+        self.fade = max(0.0, float(config['led'].get('fade_ms', 150)) / 1000.0)
         self.idle_color = Color(*config['colors'].get('idle', (40, 16, 0)))
         self.idle_led = config.get('link', {}).get('idle_led', 0)
         self.max_failures = max_failures
         self.refresh_interval = refresh_interval
 
         self._expiry = {}  # LED index -> time it should turn off
+        self._level = {}   # LED index -> level (0 seen/dim, 1 warn/bright); missing = bright
+        self._fades = {}   # LED index -> (start, end, level) of a target fading out
         self._lock = Lock()
         self._stop = Event()
         self._thread = Thread(target=self._run, daemon=True)
@@ -71,13 +78,19 @@ class LEDDisplay:
                 if 0 <= idx < self.led_count:
                     self._expiry[idx] = until
 
-    def show_scene(self, led_indices, ttl: float):
+    def show_scene(self, led_indices, ttl: float, levels=None):
         """
         Replace everything shown with this scene (LED node, non-blocking).
 
-        Unlike update(), LEDs that are not in led_indices turn off at once,
-        and the ones that are stay lit for ttl seconds unless a newer scene
-        replaces them first.
+        Unlike update(), LEDs that are not in led_indices fade out over
+        led.fade_ms (never past their own TTL), and the ones that are stay
+        lit for ttl seconds unless a newer scene replaces them first.
+
+        Args:
+            led_indices: target LED indices
+            ttl: seconds the targets stay valid
+            levels: level per index (0 seen/dim, 1 warn/bright); None = all bright.
+                Two targets on one LED show the higher level.
 
         Raises:
             LEDError: if the strip has stopped working
@@ -85,23 +98,44 @@ class LEDDisplay:
         if self._error:
             raise self._error
 
-        until = self.clock() + ttl
+        now = self.clock()
+        until = now + ttl
+        if levels is None:
+            levels = [1] * len(led_indices)
+        expiry, level = {}, {}
+        for idx, lv in zip(led_indices, levels):
+            if 0 <= idx < self.led_count:
+                expiry[idx] = until
+                level[idx] = max(level.get(idx, 0), 1 if lv else 0)
         with self._lock:
-            self._expiry = {idx: until for idx in led_indices if 0 <= idx < self.led_count}
+            if self.fade > 0:
+                for idx, t in self._expiry.items():
+                    if idx not in expiry and t > now:
+                        self._fades[idx] = (now, min(now + self.fade, t), self._level.get(idx, 1))
+            for idx in expiry:
+                self._fades.pop(idx, None)
+            self._expiry, self._level = expiry, level
 
     def clear(self):
-        """Turn off every target LED at the next refresh"""
+        """Turn off every target LED at the next refresh, without a fade (link lost)"""
         with self._lock:
             self._expiry = {}
+            self._level = {}
+            self._fades = {}
 
     def set_idle(self, idle: bool):
         """Show or hide the idle marker (no detector connected)"""
         self._idle = idle
 
     def shown_targets(self) -> list:
-        """Target LED indices on the strip right now (as last rendered)"""
+        """Target LED indices on the strip right now (as last rendered, fading ones not counted)"""
         shown = self._shown
-        return sorted(shown[0]) if shown else []
+        return sorted(i for i, _ in shown[0]) if shown else []
+
+    def shown_levels(self) -> dict:
+        """Target LED index -> level (0 dim, 1 bright) as last rendered"""
+        shown = self._shown
+        return dict(shown[0]) if shown else {}
 
     @property
     def failed(self) -> bool:
@@ -117,17 +151,38 @@ class LEDDisplay:
         except Exception as e:
             print(f"\n❌ Failed to turn off LEDs: {e}", file=sys.stderr)
 
-    def _frame(self, lit: set, idle: bool = False) -> dict:
-        """Build the pixel map for a set of lit target LEDs"""
+    FADE_STEPS = 8  # brightness steps of a fade-out (redraws only on a step change)
+
+    def _frame(self, lit, idle: bool = False, fading=()) -> dict:
+        """
+        Build the pixel map.
+
+        Args:
+            lit: (index, level) pairs, or plain indices (= bright)
+            idle: show the idle marker
+            fading: (index, level, step) with step FADE_STEPS-1..1: already dimmer than a
+                shown target at once, so a person who has left never looks present
+        """
+        lit = dict(p if isinstance(p, tuple) else (p, 1) for p in lit)
         pixels = {}
         if idle and 0 <= self.idle_led < self.led_count:
             pixels[self.idle_led] = self.idle_color
-        for idx in lit:
-            for n in (idx - 1, idx + 1):
-                if 0 <= n < self.led_count and n not in lit:
-                    pixels[n] = self.neighbor_color
-        for idx in lit:
-            pixels[idx] = self.target_color
+        for idx, lv, step in fading:
+            if idx in lit:
+                continue
+            k = step / self.FADE_STEPS
+            if lv:
+                for n in (idx - 1, idx + 1):
+                    if 0 <= n < self.led_count and n not in lit:
+                        pixels[n] = Color(*dim_color(self.neighbor_rgb, k))
+            pixels[idx] = Color(*dim_color(self.target_rgb if lv else self.seen_rgb, k))
+        for idx, lv in lit.items():
+            if lv:  # neighbours only around bright targets
+                for n in (idx - 1, idx + 1):
+                    if 0 <= n < self.led_count and n not in lit:
+                        pixels[n] = self.neighbor_color
+        for idx, lv in lit.items():
+            pixels[idx] = self.target_color if lv else self.seen_color
         return pixels
 
     def _render(self, pixels: dict):
@@ -150,8 +205,12 @@ class LEDDisplay:
         now = self.clock()
         with self._lock:
             self._expiry = {i: t for i, t in self._expiry.items() if t > now}
-            lit = set(self._expiry)
-        state = (lit, self._idle)
+            lit = frozenset((i, self._level.get(i, 1)) for i in self._expiry)
+            self._fades = {i: f for i, f in self._fades.items() if f[1] > now}
+            fading = frozenset(
+                (i, lv, max(1, min(self.FADE_STEPS - 1, int(self.FADE_STEPS * (end - now) / (end - start)) + 1)))
+                for i, (start, end, lv) in self._fades.items())
+        state = (lit, self._idle, fading)
 
         if state != self._shown:
             try:

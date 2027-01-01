@@ -4,10 +4,10 @@ Base the code work on branch `claude/project-thread-m9vq21` (shared Kotlin core)
 
 ## 1. Pi: detection link v2 and levels
 
-- [ ] 1.1 Add v2 encode/decode (6-byte targets with level) to `code/link/protocol.py` and `v2` vectors to `code/link/vectors.json`; verify `python3 -m link.protocol` and the unit tests pass
-- [ ] 1.2 `LEDNode`/`LEDDisplay.show_scene` take levels: dim = `colors.seen` without neighbours, bright = today's pattern; v1 targets bright; verify with new cases in `test_led_node.py`
-- [ ] 1.3 Fade-out over `led.fade_ms`, ended before TTL, skipped on link timeout and clear; verify with a fake-clock test
-- [ ] 1.4 Add `colors.seen`, `led.fade_ms` to `config.yaml` and `create_default_config()`; update `docs/detection-link.md`, README/SETUP config sections; log level per target on `link seq=` lines
+- [x] 1.1 Add v2 encode/decode (6-byte targets with level) to `code/link/protocol.py` and `v2` vectors to `code/link/vectors.json`; verify `python3 -m link.protocol` and the unit tests pass
+- [x] 1.2 `LEDNode`/`LEDDisplay.show_scene` take levels: dim = `colors.seen` without neighbours, bright = today's pattern; v1 targets bright; verify with new cases in `test_led_node.py`
+- [x] 1.3 Fade-out over `led.fade_ms`, ended before TTL, skipped on link timeout and clear; verify with a fake-clock test
+- [x] 1.4 Add `colors.seen`, `led.fade_ms` to `config.yaml` and `create_default_config()`; update `docs/detection-link.md`, README/SETUP config sections; log level per target on `link seq=` lines
 - [ ] 1.5 Verify on a real Pi 3B+ with the strip (not possible yet: no Pi run so far; say so in the PR if still true)
 
 ## 2. Core: tracker and estimates

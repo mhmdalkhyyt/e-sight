@@ -92,10 +92,12 @@ led:
   pin: 18            # GPIO pin (BCM numbering)
   brightness: 5      # 0-255, keep low for night driving
   duration: 0.5      # hold time used by the dev simulator's display
+  fade_ms: 150       # a person who leaves fades out over this long (0 = off at once)
 
 colors:
-  target: [12, 24, 244]   # LED for a person
-  neighbor: [0, 255, 0]   # the LEDs beside it
+  target: [12, 24, 244]   # LED for a person, bright level ("watch out")
+  seen: [4, 8, 85]        # dim level ("seen"), no neighbours
+  neighbor: [0, 255, 0]   # the LEDs beside a bright target
   neighbor_dimming: 0.5
   idle: [40, 16, 0]       # dim marker when no phone is connected
 

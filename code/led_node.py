@@ -129,12 +129,12 @@ class LEDNode:
             print(f"\n🔗 Detector connected (seq {scene.seq})")
         self._set_idle(False)
 
-        leds = self.leds_for(scene)
+        mapped = [(led, t.level) for led, t in zip(self._map(scene), scene.targets) if led is not None]
         # A target never outlives the message's TTL, nor the link timeout
         ttl = min(scene.ttl_ms / 1000.0, self.timeout)
-        self.display.show_scene(leds, ttl)
+        self.display.show_scene([m[0] for m in mapped], ttl, [m[1] for m in mapped])
         if self.debug:
-            desc = ", ".join(f"#{t.track_id} {t.bearing:+.1f}° → {led}"
+            desc = ", ".join(f"#{t.track_id} {t.bearing:+.1f}° {'bright' if t.level else 'dim'} → {led}"
                              for t, led in zip(scene.targets, self._map(scene)))
             print(f"seq {scene.seq:5d} flags {scene.flags:#04x} ttl {scene.ttl_ms} ms: {desc or 'empty'}")
         return True
