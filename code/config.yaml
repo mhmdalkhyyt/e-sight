@@ -27,8 +27,8 @@ colors:
 
 # Detection link: how the phone (or the PC simulator) reaches the Pi
 link:
-  transport: "udp"  # "udp" (development, LAN) or "ble" (in the car; needs BlueZ + pip install bless)
-  udp_host: "0.0.0.0"  # Listen on every network interface
+  transport: "udp"  # "udp" (dev/LAN), "ble" (Bluetooth LE), "usb" (USB tethering UDP), or "auto" (BLE + USB)
+  udp_host: "0.0.0.0"  # Listen on every network interface (includes usb0 when USB tethering connects)
   udp_port: 5005
   ble_name: "e-sight"  # Name the Pi advertises over Bluetooth
   echo: true  # Send each message header back so the sender can measure round-trip delay
