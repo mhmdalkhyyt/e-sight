@@ -220,9 +220,12 @@ class ProtocolTest(unittest.TestCase):
                 s = decode(data)
                 d = v['decoded']
                 self.assertEqual((s.seq, s.ttl_ms, s.flags), (d['seq'], d['ttl_ms'], d['flags']))
+                self.assertEqual(s.version, d.get('version', 1))
                 self.assertEqual([[t.track_id, round(t.bearing * 10), round(t.width * 2),
-                                   round(t.confidence * 255)] for t in s.targets], d['targets'])
-                self.assertEqual(encode(s), data)
+                                   round(t.confidence * 255)] + ([t.level] if s.version == 2 else [])
+                                  for t in s.targets], d['targets'])
+                if v.get('reencodes', True):
+                    self.assertEqual(encode(s), data)
 
     def test_two_people(self):
         s = decode(encode(Scene(1, targets=[Target(1, -12.5), Target(2, 3.0)])))
@@ -232,7 +235,10 @@ class ProtocolTest(unittest.TestCase):
         targets = [Target(i, b) for i, b in enumerate([40, -35, 1, -2, 3, 20, -20, 10, -10, 30, -30])]
         data = encode(Scene(1, targets=targets))
         self.assertLessEqual(len(data), 64)
-        self.assertEqual(len(data), MAX_SIZE)
+        self.assertEqual(len(data), 46)  # v1: 6 + 5*8
+        v2 = encode(Scene(1, targets=targets, version=2))
+        self.assertLessEqual(len(v2), 64)  # calm-led-rules: Message size with levels
+        self.assertEqual(len(v2), MAX_SIZE)
         s = decode(data)
         self.assertTrue(s.flags & FLAG_OVERFLOW)
         kept = sorted(abs(t.bearing) for t in s.targets)
