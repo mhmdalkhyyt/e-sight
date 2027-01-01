@@ -40,6 +40,12 @@ code/                    the Pi's LED node, plus the PC dev simulator in code/de
                          hud.py, settings.py (incl. SIM_DEFAULTS for camera/detection/safety), detector.py (NCNN/Ultralytics),
                          detection_rules.py (old safety filters + box-to-LED mapping), yolo11n_320_ncnn_model/ (old Pi model),
                          dev.ps1 / dev.cmd / dev.sh launchers, .env.example, README.md
+spikes/                  throw-away feasibility tests for the phone + Pi plan (spikes S1/S2)
+  phone-probe/           Android test app (Kotlin), also MK's simulator: YOLO11n on S23+ NPU/GPU/CPU from camera
+                         or video playlists, LED targets, heat/stall/BLE logging, per-frame trace and
+                         "Something's wrong here" reports (TRACE.md), debug screen; README has install and test steps
+  pi-ble-echo/ble_echo.py  Pi BLE echo + status receiver for the link test (needs `pip install bless`)
+.github/workflows/phone-probe.yml  builds the phone-probe APK, publishes pre-release `phone-probe-latest`
 docs/                    HISTORY.md (project history, read first), detection-link.md (wire format), PIR sensor notes, visualisation images
 Orion.prompt             original project brief (Dec 2024)
 ```
@@ -73,7 +79,7 @@ sudo python3 interface.py 30 2  # light LED 30 for 2 s to check wiring
 
 On a PC (Windows: `.\dev\dev.cmd <video>` or `.\dev\dev.ps1 <video>`; Linux/macOS: `./dev/dev.sh <video>`) the dev simulator creates `.venv-dev`, installs `requirements-dev.txt` and plays the video with the LED HUD drawn on it. Add `--send 127.0.0.1` with `python led_node.py --test` running in another terminal to drive the LED node.
 
-There is **no linter config** yet, and the only Python tests are `test_led_node.py` (link, LED node, log rotation). Before claiming a change works, at least run `python3 -m py_compile code/*.py code/link/*.py code/dev/*.py` and the unit tests, and a `dev/simulate.py --headless --output out.mp4 --send 127.0.0.1 <video>` round trip into `led_node.py --test` when you touch the simulator. Say plainly when something was not run on a real Pi.
+There is **no linter config** yet, the only CI workflow builds the phone-probe APK, and the only Python tests are `test_led_node.py` (link, LED node, log rotation). Before claiming a change works, at least run `python3 -m py_compile code/*.py code/link/*.py code/dev/*.py` and the unit tests, and a `dev/simulate.py --headless --output out.mp4 --send 127.0.0.1 <video>` round trip into `led_node.py --test` when you touch the simulator. Say plainly when something was not run on a real Pi.
 
 ## Conventions
 

@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+app/src/main/assets/*.tflite
+app/src/test/resources/sample_frame.png
+app/src/test/snapshots/

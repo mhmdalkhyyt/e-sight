@@ -5,7 +5,7 @@ Six steps, done in order. Each step ends with something MK can try and a result 
 ## 1. Test the phone (throw-away app, no LEDs)
 
 Delivers: a minimal Android test app that shows live detections, FPS, delay and phone temperature.
-MK tests: drives for an hour with the phone in its mount, charging, Android Auto on and the screen off.
+MK tests: drives for an hour with the phone in its mount, charging, wireless Android Auto on and the screen off.
 Go on when: detection never stops, the phone does not throttle below 10 FPS, and camera-to-box delay is under 100 ms. If not, rethink before building more.
 
 - [ ] 1.1 Build the test app (Kotlin, CameraX) with a `camera` foreground service running YOLO11n INT8 640 on the S23+ NPU (try LiteRT + Qualcomm delegate and QNN), showing boxes, FPS and per-stage timings; verify it installs and runs on the S23+
@@ -18,12 +18,12 @@ Go on when: detection never stops, the phone does not throttle below 10 FPS, and
 ## 2. Test the link (phone to Pi, dummy messages)
 
 Delivers: a tiny Bluetooth Low Energy receiver on the Pi that timestamps messages, and a send screen in the test app.
-MK tests: the phone sends dummy messages to the Pi in the car for 30 minutes with Android Auto on.
+MK tests: the phone sends dummy messages to the Pi in the car for 30 minutes with wireless Android Auto on.
 Go on when: one-way delay is under 40 ms and fewer than 1% of messages are lost. If not, switch to Wi-Fi or a cable and update design.md D4.
 
 - [ ] 2.1 Minimal BLE GATT server on the Pi 3B+ (Python, BlueZ) that echoes and timestamps writes; verify the phone connects and the Pi logs arrivals
 - [ ] 2.2 Phone sends 46-byte messages at 30 Hz with Android Auto on; verify and record delay (round trip / 2) and loss rate
-- [ ] 2.3 Repeat over Wi-Fi UDP for comparison; record which transport works with MK's Android Auto setup (wired or wireless) and fix the choice in design.md D4
+- [ ] 2.3 Repeat over Wi-Fi UDP for comparison; record which transport works alongside MK's wireless Android Auto (answered 2026-12-31) and fix the choice in design.md D4
 - [x] 2.4 Freeze the message format: write `code/link/protocol.py` (encode/decode, version check) and `code/link/vectors.json` test vectors, document the bytes in `docs/detection-link.md`; verify every vector round-trips (written early, 2026-12-31, agreed with the phone test app; revisit only if 2.2 shows a problem)
 
 ## 3. Build the Pi side (LED node)

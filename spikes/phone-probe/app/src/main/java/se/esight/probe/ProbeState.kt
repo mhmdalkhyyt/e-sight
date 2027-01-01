@@ -1,0 +1,115 @@
+package se.esight.probe
+
+import android.graphics.Bitmap
+import android.net.Uri
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** Where frames come from. */
+enum class Source { CAMERA, VIDEO }
+
+/** Which processor runs the model. NPU falls back to GPU, then CPU, if it fails to load. */
+enum class Backend { NPU, GPU, CPU }
+
+/** Models shipped in assets/. */
+enum class ModelChoice(val asset: String, val label: String) {
+    N640("yolo11n_640_float32.tflite", "YOLO11n 640"),
+    N320("yolo11n_320_float32.tflite", "YOLO11n 320 (same size as the Pi)"),
+}
+
+/** Everything the user can choose on the main screen. */
+data class ProbeConfig(
+    val source: Source = Source.CAMERA,
+    /** Playlist: one or more video files, played in order and looped. */
+    val videoUris: List<Uri> = emptyList(),
+    val videoMaxSpeed: Boolean = false,
+    val model: ModelChoice = ModelChoice.N640,
+    val backend: Backend = Backend.NPU,
+    val bleEnabled: Boolean = false,
+    val bleSendDetections: Boolean = false,
+    val confThreshold: Float = 0.30f,
+    /** Debug overlay: write the LED each person maps to and draw the strip (UI only). */
+    val showLeds: Boolean = false,
+)
+
+/** One detected person in model-input pixels (letterboxed square of side [ProbeFrame.size]). */
+data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val conf: Float)
+
+/** A preview frame for the screen: what the model saw plus the boxes it found. */
+class ProbeFrame(
+    val bitmap: Bitmap, val size: Int, val boxes: List<Box>,
+    /** The picture inside the letterboxed square (input pixels), so the grey bars can be cut off. */
+    val contentX0: Float = 0f, val contentY0: Float = 0f, val contentW: Float = size.toFloat(), val contentH: Float = size.toFloat(),
+)
+
+/** Live numbers shown on screen and written to the log. */
+data class ProbeStats(
+    val running: Boolean = false,
+    val status: String = "Stopped",
+    val source: String = "-",
+    val backend: String = "-",
+    val model: String = "-",
+    val fps: Float = 0f,
+    val preMs: Float = 0f,
+    val inferMs: Float = 0f,
+    val postMs: Float = 0f,
+    val delayMs: Float = Float.NaN,
+    val delayLabel: String = "",
+    val persons: Int = 0,
+    val frames: Long = 0,
+    val stalls: Int = 0,
+    val thermalStatus: Int = 0,
+    val headroom: Float = Float.NaN,
+    val batteryTempC: Float = Float.NaN,
+    val batteryPct: Int = -1,
+    val charging: Boolean = false,
+    val screenOn: Boolean = true,
+    val carMode: Boolean = false,
+    val uptimeS: Long = 0,
+    val ble: BleStats = BleStats(),
+    val bleSendRate: Float = 0f,
+    val bleSeq: Int = 0,
+    val piHasStatus: Boolean = false,
+    val pi: PiStatus? = null,
+    val piAgeMs: Long = -1,
+    val logFile: String = "",
+    /** In video mode: "3/12 video_0003.mp4". */
+    val clip: String = "",
+)
+
+data class BleStats(
+    val state: String = "off",
+    val sent: Long = 0,
+    val echoed: Long = 0,
+    val lost: Long = 0,
+    val busy: Long = 0,
+    val rttP50: Float = Float.NaN,
+    val rttP95: Float = Float.NaN,
+    val rttMax: Float = Float.NaN,
+    val disconnects: Int = 0,
+    val mtu: Int = 0,
+)
+
+/** Shared between the service (writer) and the activity (reader). */
+object ProbeState {
+    val stats = MutableStateFlow(ProbeStats())
+    val frame = MutableStateFlow<ProbeFrame?>(null)
+
+    /** One-off message for the main screen (for example where a log dump was saved). */
+    val notice = MutableStateFlow<String?>(null)
+
+    /** True while the main screen is visible, so the service only draws previews when someone looks. */
+    @Volatile var previewWanted = false
+
+    /** Skip request for the video playlist: +1 next clip, -1 previous (read and cleared by VideoSource). */
+    val videoSkip = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Clip now playing ("3/12 video_0003.mp4"), set by VideoSource. */
+    @Volatile var clip = ""
+
+    /** Human-readable file name of a content URI (falls back to the last path segment). */
+    fun displayName(ctx: android.content.Context, uri: Uri): String = try {
+        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    } catch (_: Throwable) { null } ?: (uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "video")
+}

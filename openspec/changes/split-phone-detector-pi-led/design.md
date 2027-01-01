@@ -169,5 +169,5 @@ Six steps, detailed in tasks.md: (1) test the phone, (2) test the link and freez
 
 ## Open Questions
 
-- Does MK use wireless or wired Android Auto with the CarTablet? Doesn't change the plan (BLE works with both) but decides the fallback.
+- ~~Does MK use wireless or wired Android Auto with the CarTablet?~~ Answered 2026-12-31: **wireless**, through the CarTablet. The phone's Wi-Fi is taken by the projection and Bluetooth is shared with the car audio, so BLE stays the in-car transport; the Wi-Fi fallback is unlikely to work, USB tethering is the remaining fallback. The car tests (steps 1 and 2) run with wireless Android Auto active, and the phone test app logs Wi-Fi, Bluetooth audio and car-mode state.
 - Which Android runtime gives the best NPU path on the S23+: LiteRT with the Qualcomm delegate, or QNN directly? Answered by step 1; the app's Detect service hides the choice.
