@@ -102,6 +102,9 @@ object Reports {
         }
     }
 
+    /** JSON can't hold NaN (a figure not measured yet, e.g. right after start): write null instead. */
+    private fun num(v: Float): Any = if (v.isNaN() || v.isInfinite()) JSONObject.NULL else v.toDouble()
+
     private fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').take(40)
 
     fun folderName(m: Mark): String {
@@ -120,7 +123,16 @@ object Reports {
             put(ctx, rel, "frame.png", "image/png") { c.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         m.req.screen?.let { s -> put(ctx, rel, "screen.jpg", "image/jpeg") { s.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
-        val json = reportJson(ctx, m, name, before)
+        // A report must never be lost to one bad figure: fall back to a minimal one that says why.
+        val json = try { reportJson(ctx, m, name, before) } catch (t: Throwable) {
+            JSONObject().apply {
+                put("type", "esight-report"); put("v", 1); put("folder", name); put("partial", true)
+                put("error", "${t.javaClass.simpleName}: ${t.message}")
+                put("utc_ms", m.req.wallMs); put("fi", m.frameNo); put("clip", m.clip); put("clip_name", m.clipName)
+                put("pts_ms", m.ptsUs / 1000); put("trace_ms", m.traceMs); put("trace_file", m.traceFile)
+                put("trace_line", m.traceLine)
+            }
+        }
         put(ctx, rel, "report.json", "application/json") { it.write(json.toString(2).toByteArray()) }
         m.eventsFile?.takeIf { it.exists() }?.let { f ->
             val tail = f.readLines().takeLast(60).joinToString("\n", postfix = "\n")
@@ -144,7 +156,7 @@ object Reports {
         val local = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date(m.req.wallMs))
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         val thr = m.config.confThreshold
-        fun r3(v: Float) = Math.round(v * 1000) / 1000.0
+        fun r3(v: Float): Any = if (v.isNaN() || v.isInfinite()) JSONObject.NULL else Math.round(v * 1000) / 1000.0
         val dets = JSONArray()
         val dec = m.decision
         if (dec != null) {
@@ -226,8 +238,8 @@ object Reports {
                 put("ble", c.bleEnabled); put("link_mode", c.linkMode.name.lowercase()); put("ble_real_detections", c.bleSendDetections); put("show_leds", c.showLeds)
             })
             put("perf", JSONObject().apply {
-                put("fps", s.fps.toDouble()); put("pre_ms", s.preMs.toDouble()); put("infer_ms", s.inferMs.toDouble())
-                put("post_ms", s.postMs.toDouble()); put("delay_ms", s.delayMs.toDouble()); put("frames", s.frames); put("stalls", s.stalls)
+                put("fps", num(s.fps)); put("pre_ms", num(s.preMs)); put("infer_ms", num(s.inferMs))
+                put("post_ms", num(s.postMs)); put("delay_ms", num(s.delayMs)); put("frames", s.frames); put("stalls", s.stalls)
             }.also { o -> o.keys().asSequence().toList().forEach { k -> (o.opt(k) as? Double)?.let { if (it.isNaN()) o.put(k, JSONObject.NULL) } } })
             put("heat", JSONObject().apply {
                 put("thermal_status", s.thermalStatus)
