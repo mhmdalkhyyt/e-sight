@@ -19,23 +19,28 @@ import kotlin.math.sin
 
 /**
  * Night-first look, following Android for Cars visual principles (light on dark at night,
- * contrast >= 4.5:1, touch targets >= 76 dp, short glanceable text) and Material 3 dark
- * surfaces (tonal greys instead of pure black panels). Amber marks people, like a HUD.
+ * contrast >= 4.5:1, touch targets >= 76 dp, short glanceable text), in the gluestack-ui dark
+ * palette (neutral near-black surfaces, grey cards with hairline borders, 12 dp corners).
+ * Amber marks people, like a HUD. Design options: https://claude.ai/artifact/HpGEP28hS144Jezr3uYJt5
  */
 object Ui {
-    val BG = Color.rgb(0x0B, 0x0E, 0x13)
-    val SURFACE = Color.rgb(0x15, 0x1A, 0x21)
-    val SURFACE_HI = Color.rgb(0x1E, 0x25, 0x2E)
-    val OUTLINE = Color.rgb(0x2C, 0x35, 0x40)
-    val TEXT = Color.rgb(0xE8, 0xED, 0xF2)
-    val MUTED = Color.rgb(0x9A, 0xA7, 0xB4)
-    val PRIMARY = Color.rgb(0x4F, 0xD1, 0xC5)      // teal: actions
-    val ON_PRIMARY = Color.rgb(0x00, 0x2B, 0x27)
+    val BG = Color.rgb(0x0A, 0x0A, 0x0A)
+    val SURFACE = Color.rgb(0x17, 0x17, 0x17)
+    val SURFACE_HI = Color.rgb(0x26, 0x26, 0x26)
+    val OUTLINE = Color.rgb(0x2E, 0x2E, 0x2E)
+    val TEXT = Color.rgb(0xFA, 0xFA, 0xFA)
+    val MUTED = Color.rgb(0xA3, 0xA3, 0xA3)
+    val FAINT = Color.rgb(0x73, 0x73, 0x73)
+    val PRIMARY = Color.rgb(0xFA, 0xFA, 0xFA)      // near-white: actions, selected segment
+    val ON_PRIMARY = Color.rgb(0x17, 0x17, 0x17)
     val PERSON = Color.rgb(0xFF, 0xB0, 0x20)       // amber: detections
-    val OK = Color.rgb(0x3D, 0xDC, 0x84)
+    val OK = Color.rgb(0x22, 0xC5, 0x5E)
     val WARN = Color.rgb(0xFF, 0xB0, 0x20)
-    val BAD = Color.rgb(0xFF, 0x5C, 0x5C)
+    val BAD = Color.rgb(0xEF, 0x44, 0x44)
+    val STOP = Color.rgb(0xDC, 0x26, 0x26)          // stop button fill (white text 4.8:1)
     val SCRIM = Color.argb(0x99, 0, 0, 0)
+    val GLASS = Color.argb(0xE0, 0x17, 0x17, 0x17)
+    const val RADIUS = 12f
 
     fun dp(ctx: Context, v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.resources.displayMetrics)
     fun dpi(ctx: Context, v: Int) = dp(ctx, v.toFloat()).toInt()
@@ -54,13 +59,13 @@ object Ui {
         includeFontPadding = false
     }
 
-    /** A pill-shaped tonal button with a label, at least 76 dp tall when [big]. */
+    /** A rounded tonal button with a label, at least 76 dp tall when [big]. */
     fun pillButton(ctx: Context, label: String, big: Boolean = false, filled: Boolean = false, onClick: () -> Unit) =
         text(ctx, label, if (big) 18f else 16f, if (filled) ON_PRIMARY else TEXT, bold = true).apply {
             gravity = Gravity.CENTER
             minHeight = dpi(ctx, if (big) 76 else 56)
             setPadding(dpi(ctx, 20), 0, dpi(ctx, 20), 0)
-            background = ripple(rounded(if (filled) PRIMARY else SURFACE_HI, dp(ctx, 28f), OUTLINE, if (filled) 0 else dpi(ctx, 1)))
+            background = ripple(rounded(if (filled) PRIMARY else SURFACE_HI, dp(ctx, RADIUS), OUTLINE, if (filled) 0 else dpi(ctx, 1)))
             isClickable = true
             setOnClickListener { onClick() }
         }
@@ -68,7 +73,7 @@ object Ui {
 
 /** Small vector-style icons drawn in code (no image assets). */
 class IconView(ctx: Context, var icon: Kind, var color: Int = Ui.TEXT) : View(ctx) {
-    enum class Kind { PLAY, STOP, GEAR, CLOSE, PERSON, FLAG }
+    enum class Kind { PLAY, STOP, GEAR, CLOSE, PERSON, FLAG, CHEVRON, EYE }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -118,6 +123,20 @@ class IconView(ctx: Context, var icon: Kind, var color: Int = Ui.TEXT) : View(ct
                 path.moveTo(x, cy - s * 0.3f); path.lineTo(cx + s * 0.28f, cy - s * 0.16f); path.lineTo(x, cy - s * 0.0f); path.close()
                 c.drawPath(path, fill)
             }
+            Kind.CHEVRON -> {
+                stroke.strokeWidth = s * 0.09f
+                c.drawLine(cx - s * 0.08f, cy - s * 0.2f, cx + s * 0.12f, cy, stroke)
+                c.drawLine(cx + s * 0.12f, cy, cx - s * 0.08f, cy + s * 0.2f, stroke)
+            }
+            Kind.EYE -> {
+                stroke.strokeWidth = s * 0.07f
+                path.reset()
+                path.moveTo(cx - s * 0.36f, cy)
+                path.quadTo(cx, cy - s * 0.34f, cx + s * 0.36f, cy)
+                path.quadTo(cx, cy + s * 0.34f, cx - s * 0.36f, cy)
+                c.drawPath(path, stroke)
+                c.drawCircle(cx, cy, s * 0.1f, fill)
+            }
             Kind.PERSON -> {
                 c.drawCircle(cx, cy - s * 0.2f, s * 0.12f, fill)
                 c.drawRoundRect(cx - s * 0.2f, cy - s * 0.04f, cx + s * 0.2f, cy + s * 0.34f, s * 0.12f, s * 0.12f, fill)
@@ -126,7 +145,7 @@ class IconView(ctx: Context, var icon: Kind, var color: Int = Ui.TEXT) : View(ct
     }
 }
 
-/** Segmented control (Material 3 style): one row of options, one selected. */
+/** Segmented control (gluestack style): one row of options, one selected. */
 class Segmented(ctx: Context, private val labels: List<String>, private val onPick: (Int) -> Unit) : LinearLayout(ctx) {
     private val items = ArrayList<TextView>()
     var selected = 0
@@ -134,7 +153,7 @@ class Segmented(ctx: Context, private val labels: List<String>, private val onPi
 
     init {
         orientation = HORIZONTAL
-        background = Ui.rounded(Ui.SURFACE_HI, Ui.dp(ctx, 28f), Ui.OUTLINE, Ui.dpi(ctx, 1))
+        background = Ui.rounded(Ui.SURFACE, Ui.dp(ctx, Ui.RADIUS), Ui.OUTLINE, Ui.dpi(ctx, 1))
         setPadding(Ui.dpi(ctx, 4), Ui.dpi(ctx, 4), Ui.dpi(ctx, 4), Ui.dpi(ctx, 4))
         labels.forEachIndexed { i, l ->
             val t = Ui.text(ctx, l, 15f, Ui.TEXT, bold = true).apply {
@@ -152,13 +171,13 @@ class Segmented(ctx: Context, private val labels: List<String>, private val onPi
     private fun restyle() {
         items.forEachIndexed { i, t ->
             val on = i == selected
-            t.background = if (on) Ui.rounded(Ui.PRIMARY, Ui.dp(context, 24f)) else null
+            t.background = if (on) Ui.rounded(Ui.PRIMARY, Ui.dp(context, 9f)) else null
             t.setTextColor(if (on) Ui.ON_PRIMARY else Ui.MUTED)
         }
     }
 }
 
-/** A labelled on/off row with a Material-style switch track drawn in code. */
+/** A labelled on/off row with a gluestack-style switch track drawn in code. */
 class SwitchRow(ctx: Context, label: String, sub: String?, private val onChange: (Boolean) -> Unit) : LinearLayout(ctx) {
     private val track = View(ctx)
     private val thumb = View(ctx)
@@ -169,7 +188,7 @@ class SwitchRow(ctx: Context, label: String, sub: String?, private val onChange:
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = Ui.dpi(ctx, 64)
+        minimumHeight = Ui.dpi(ctx, 56)
         val texts = LinearLayout(ctx).apply { orientation = VERTICAL }
         texts.addView(Ui.text(ctx, label, 16f, Ui.TEXT))
         if (sub != null) texts.addView(Ui.text(ctx, sub, 13f, Ui.MUTED).apply { setPadding(0, Ui.dpi(ctx, 4), 0, 0) })
@@ -184,8 +203,8 @@ class SwitchRow(ctx: Context, label: String, sub: String?, private val onChange:
 
     private fun restyle() {
         val c = context
-        track.background = Ui.rounded(if (checked) Ui.PRIMARY else Ui.SURFACE_HI, Ui.dp(c, 16f), Ui.OUTLINE, if (checked) 0 else Ui.dpi(c, 2))
-        thumb.background = Ui.rounded(if (checked) Ui.ON_PRIMARY else Ui.MUTED, Ui.dp(c, 11f))
+        track.background = Ui.rounded(if (checked) Ui.OK else Color.rgb(0x40, 0x40, 0x40), Ui.dp(c, 16f))
+        thumb.background = Ui.rounded(Ui.TEXT, Ui.dp(c, 11f))
         thumb.animate().translationX(Ui.dp(c, if (checked) 31f else 9f)).setDuration(150).start()
     }
 }

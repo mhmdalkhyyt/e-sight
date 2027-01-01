@@ -44,9 +44,16 @@ class ScreenshotTest {
             litTargets = 2, uptimeS = 7300, ledCount = 60, lit = listOf(14, 47)),
     )
 
-    private fun main(stats: ProbeStats, frame: ProbeFrame?, sheet: Boolean, leds: Boolean = false): View {
+    /** The same frame as the calm LED rules would leave it: one bright (warn) person, one dim. */
+    private fun calmFrame(): ProbeFrame {
+        val f = sampleFrame()
+        val marks = listOf(Mark(f.boxes[0], 1, "warn:dist", 47, 18f), Mark(f.boxes[1], 0, "seen:near", 14, 31f))
+        return ProbeFrame(f.bitmap, f.size, f.boxes, f.contentX0, f.contentY0, f.contentW, f.contentH, marks)
+    }
+
+    private fun main(stats: ProbeStats, frame: ProbeFrame?, sheet: Boolean, leds: Boolean = false, view: ViewMode = ViewMode.DRIVE): View {
         val ui = MainUi(paparazzi.context)
-        ui.bindConfig(ProbeConfig(source = Source.VIDEO, linkMode = LinkMode.AUTO, showLeds = leds))
+        ui.bindConfig(ProbeConfig(source = Source.VIDEO, linkMode = LinkMode.AUTO, showLeds = leds, view = view))
         ui.bindStats(stats)
         ui.bindFrame(frame)
         if (sheet) ui.openSheet(animate = false)
@@ -57,6 +64,10 @@ class ScreenshotTest {
     @Test fun mainRunning() = paparazzi.snapshot(main(running, sampleFrame(), false))
     @Test fun mainLedDebug() = paparazzi.snapshot(main(running, sampleFrame(), false, leds = true))
     @Test fun settingsSheet() = paparazzi.snapshot(main(running, sampleFrame(), true))
+    @Test fun driveCalm() = paparazzi.snapshot(main(running, calmFrame(), false))
+    @Test fun monitorIdle() = paparazzi.snapshot(main(ProbeStats(), null, false, view = ViewMode.MONITOR))
+    @Test fun monitorRunning() = paparazzi.snapshot(main(running, calmFrame(), false, view = ViewMode.MONITOR))
+    @Test fun monitorLedDebug() = paparazzi.snapshot(main(running, calmFrame(), false, leds = true, view = ViewMode.MONITOR))
 
     @Test fun debugScreen() {
         val tv = android.widget.TextView(paparazzi.context).apply {
