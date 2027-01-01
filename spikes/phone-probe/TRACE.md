@@ -26,10 +26,10 @@ Calm LED rules (versionCode 11+, OpenSpec change `calm-led-rules`): an `ev` line
 
 ## 2. "Something's wrong here" reports
 
-The flag button (above start/stop, only while running) saves one folder per press:
+The flag button (above start/stop, only while running) saves one zip per press, `Download/E-sight/reports/report_<date>_<time>_<clip>.zip` (since v0.15; v0.7-v0.14 wrote the same files loose, which filled the phone's Downloads view with pictures). Inside is one folder:
 
 ```
-Download/E-sight/reports/2027-01-01_00-27-35_video_0003/
+2027-01-01_00-27-35_video_0003/
   frame.png     the exact picture the model got for the next frame after the press
                 (model input size, letterbox bars cut off, lossless)
   screen.jpg    the app's own screen at the press, with boxes and LEDs (PixelCopy, no permission)
@@ -40,4 +40,4 @@ Download/E-sight/reports/2027-01-01_00-27-35_video_0003/
                 and before.jsonl with the trace line of each
 ```
 
-The folder name is local time plus the clip name (or `camera`). `report.json` has `time.local` (with UTC offset), `time.utc`, `time.utc_ms`, `time.trace_ms` (the trace's `ms`), and `frame.fi`, `frame.clip`, `frame.clip_name`, `frame.clip_pos` (`mm:ss.s`) and `frame.pts_ms`, so the same frame can be found in the trace and in the video. Only the newest 30 report folders are kept. Pictures can show people and number plates: they stay in the phone's Download folder (and the PC after `phone-sync.cmd`, which copies them to `reports\`) until MK shares one.
+The folder name is local time plus the clip name (or `camera`). `report.json` has `time.local` (with UTC offset), `time.utc`, `time.utc_ms`, `time.trace_ms` (the trace's `ms`), and `frame.fi`, `frame.clip`, `frame.clip_name`, `frame.clip_pos` (`mm:ss.s`) and `frame.pts_ms`, so the same frame can be found in the trace and in the video. Only the newest 30 report zips are kept. *Remove old loose report pictures* in the settings sheet deletes the old-style folders after asking. Pictures can show people and number plates: they stay in the phone's Download folder (and the PC after `phone-sync.cmd`, which copies the zips to `reports\zips\` and unpacks each to `reports\<date>_<time>_<clip>\`) until MK shares one.
