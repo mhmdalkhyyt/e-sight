@@ -149,10 +149,10 @@ class NodeTest(unittest.TestCase):
 
     # detection-link: Versioning
     def test_newer_phone_app(self):
-        self.step(0, msg(1, 0.0, version=2))
+        self.step(0, msg(1, 0.0, version=3))
         self.assertEqual(self.targets(), [])
         self.assertEqual(self.log.count('version'), 1)
-        self.step(0.05, msg(2, 0.0, version=2))
+        self.step(0.05, msg(2, 0.0, version=3))
         self.assertEqual(self.log, '')  # logged only once
         self.assertEqual(self.node.stats['version'], 2)
 
@@ -241,7 +241,7 @@ class ProtocolTest(unittest.TestCase):
 
     def test_version_error_type(self):
         with self.assertRaises(VersionError):
-            decode(bytes([2, 0, 0, 0, 0, 0]))
+            decode(bytes([3, 0, 0, 0, 0, 0]))
 
 
 class UdpTest(unittest.TestCase):
