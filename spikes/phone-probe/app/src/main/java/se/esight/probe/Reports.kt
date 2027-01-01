@@ -215,7 +215,7 @@ object Reports {
             put("leds", m.ledCount)
             put("ble_seq", m.bleSeq)
             put("app", JSONObject().apply {
-                put("version", pi.versionName); put("code", pi.longVersionCode)
+                put("version", pi.versionName); put("code", pi.longVersionCode); put("git", BuildConfig.GIT_SHA); put("built_by", BuildConfig.BUILT_BY)
                 put("device", android.os.Build.MODEL); put("android", android.os.Build.VERSION.RELEASE)
             })
             put("settings", JSONObject().apply {

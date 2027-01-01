@@ -34,6 +34,7 @@ class MainUi(private val ctx: Context) {
     var onModel: (ModelChoice) -> Unit = {}
     var onBackend: (Backend) -> Unit = {}
     var onMaxSpeed: (Boolean) -> Unit = {}
+    var onMaxFps: (Int) -> Unit = {}
     var onLinkMode: (LinkMode) -> Unit = {}
     var onBleReal: (Boolean) -> Unit = {}
     var onShowLeds: (Boolean) -> Unit = {}
@@ -70,6 +71,7 @@ class MainUi(private val ctx: Context) {
     private lateinit var modelSeg: Segmented
     private lateinit var backendSeg: Segmented
     private lateinit var maxSpeedRow: SwitchRow
+    private lateinit var fpsSeg: Segmented
     private lateinit var linkModeSeg: Segmented
     private lateinit var bleRealRow: SwitchRow
     private lateinit var ledsRow: SwitchRow
@@ -229,6 +231,10 @@ class MainUi(private val ctx: Context) {
         section(body, "Runs on")
         backendSeg = Segmented(ctx, listOf("NPU", "GPU", "CPU")) { onBackend(Backend.entries[it]) }
         add(body, backendSeg, 0)
+        section(body, "Detections per second")
+        fpsSeg = Segmented(ctx, FPS_CHOICES.map { "$it" }) { onMaxFps(FPS_CHOICES[it]) }
+        add(body, fpsSeg, 0)
+        add(body, Ui.text(ctx, "Fewer = less CPU and heat. 20 is plenty for the LED strip; 30 uses every camera frame.", 12f, Ui.MUTED), 8)
 
         section(body, "Pi link")
         linkModeSeg = Segmented(ctx, LinkMode.entries.map { it.label }) { onLinkMode(LinkMode.entries[it]) }
@@ -248,6 +254,7 @@ class MainUi(private val ctx: Context) {
 
         section(body, "Live details")
         add(body, details, 0)
+        add(body, Ui.text(ctx, "App " + try { LogDump.buildLabel(ctx) } catch (_: Throwable) { "?" }, 12f, Ui.MUTED), 16)
 
         sheet.visibility = View.GONE
         root.addView(sheet, FrameLayout.LayoutParams(dp(440), MATCH_PARENT, Gravity.END).apply {
@@ -286,6 +293,7 @@ class MainUi(private val ctx: Context) {
         modelSeg.selected = c.model.ordinal
         backendSeg.selected = c.backend.ordinal
         maxSpeedRow.checked = c.videoMaxSpeed
+        fpsSeg.selected = FPS_CHOICES.indexOf(c.maxFps).coerceAtLeast(0)
         linkModeSeg.selected = c.linkMode.ordinal
         bleRealRow.checked = c.bleSendDetections
         ledsRow.checked = c.showLeds
@@ -431,3 +439,6 @@ class OverlayView(context: Context) : View(context) {
         }
     }
 }
+
+/** Choices for the detection rate cap. */
+val FPS_CHOICES = listOf(10, 15, 20, 30)
