@@ -61,6 +61,19 @@ message needs at least 49) and high connection priority.
 **UDP (development).** The same bytes, one message per datagram, to port
 5005. The LED node sends each header back to the sender as the echo.
 
+**USB cable (`usb` / `auto`, wired car backup).** Uses a plain USB-A to USB-C
+cable between the Pi 3B+ and the phone with Android USB tethering enabled
+(`rndis0` / `ncm0` / `usb0` on the phone, `usb0` on the Pi), carrying the same
+UDP datagrams on port 5005 with zero extra Pi packages. While the Pi's IP is
+unknown, the phone broadcasts a 4-byte discovery ping (`ESIG`) every 500 ms to
+the USB interface's subnet broadcast address; the Pi's `UdpReceiver` answers
+immediately with its latest 28-byte Pi status (or `ESIG` before the first
+status) without incrementing `invalid` counters or touching LEDs. In `auto`
+mode, the Pi listens on both BLE and USB/UDP (`MultiReceiver`), and the phone
+uses Bluetooth as primary with automatic fallback to USB (continuous `seq`) if
+BLE disconnects for 2 s, or RTT p95 > 80 ms or loss >= 5% for two consecutive
+1 s windows.
+
 ## Pi status (Pi to detector)
 
 For the phone's connection debug screen the LED node reports its state once

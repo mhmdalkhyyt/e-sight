@@ -276,6 +276,111 @@ class UdpTest(unittest.TestCase):
             rx.close()
             tx.close()
 
+    def test_discovery_ping_replies_without_polluting_node(self):
+        from link.protocol import Status, decode_status, encode_status
+        from link.udp import DISCOVERY_PING, UdpReceiver
+        rx = UdpReceiver('127.0.0.1', 0, label='USB/UDP', source_name='usb')
+        port = rx.sock.getsockname()[1]
+        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        client.settimeout(1.0)
+        try:
+            # Before any status is cached, ESIG replies with ESIG and recv() returns None
+            client.sendto(DISCOVERY_PING, ('127.0.0.1', port))
+            self.assertIsNone(rx.recv(0.05))
+            reply, _ = client.recvfrom(64)
+            self.assertEqual(reply, DISCOVERY_PING)
+
+            # Once status is cached, ESIG replies with the 28-byte Pi status immediately
+            rx.send_status(encode_status(Status(last_seq=42, lit=[10])))
+            # Drain the unicast send_status sent to client (peer was set on first ping)
+            _, _ = client.recvfrom(64)
+            client.sendto(DISCOVERY_PING, ('127.0.0.1', port))
+            self.assertIsNone(rx.recv(0.05))
+            reply2, _ = client.recvfrom(64)
+            st = decode_status(reply2)
+            self.assertEqual((st.last_seq, st.lit), (42, [10]))
+        finally:
+            rx.close()
+            client.close()
+
+
+class MultiReceiverTest(unittest.TestCase):
+    def test_receives_from_both_and_logs_transport_switch(self):
+        from link.multi import MultiReceiver
+
+        class FakeRx:
+            def __init__(self, desc):
+                self.description = desc
+                self.inbox = []
+                self.statuses = []
+                self.closed = False
+
+            def recv(self, timeout):
+                return self.inbox.pop(0) if self.inbox else None
+
+            def send_status(self, data):
+                self.statuses.append(data)
+
+            def close(self):
+                self.closed = True
+
+        usb_rx = FakeRx('USB/UDP 0.0.0.0:5005')
+        ble_rx = FakeRx("BLE 'e-sight'")
+        multi = MultiReceiver([('usb', usb_rx), ('ble', ble_rx)])
+
+        cfg = create_default_config()
+        clock = Clock()
+        strip = Strip(60)
+        display = LEDDisplay(strip, cfg, clock=clock)
+        with contextlib.redirect_stdout(io.StringIO()):
+            node = LEDNode(display, cfg, clock=clock)
+
+        ble_rx.inbox.append(msg(10, 0.0))
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            d1 = multi.recv(0.05)
+            self.assertEqual(multi.active_transport, 'ble')
+            self.assertTrue(node.handle(d1, transport=multi.active_transport))
+            clock.t += 0.03
+            usb_rx.inbox.append(msg(11, 10.0))  # seamless failover with continuous seq
+            d2 = multi.recv(0.05)
+            self.assertEqual(multi.active_transport, 'usb')
+            self.assertTrue(node.handle(d2, transport=multi.active_transport))
+        log_text = out.getvalue()
+        self.assertIn('Link transport -> usb (seq 11)', log_text)
+        self.assertEqual(node.stats['lost'], 0)
+        self.assertEqual(node.stats['stale'], 0)
+        self.assertIn('tx=usb', node.health())
+
+        multi.send_status(b'status-bytes')
+        self.assertEqual(usb_rx.statuses, [b'status-bytes'])
+        self.assertEqual(ble_rx.statuses, [b'status-bytes'])
+        multi.close()
+        self.assertTrue(usb_rx.closed and ble_rx.closed)
+
+    def test_open_receiver_usb_and_auto(self):
+        from led_node import open_receiver
+        cfg = create_default_config()
+        cfg['link']['udp_host'] = '127.0.0.1'
+        cfg['link']['udp_port'] = 0
+
+        cfg['link']['transport'] = 'usb'
+        rx_usb = open_receiver(cfg)
+        try:
+            self.assertEqual(rx_usb.source_name, 'usb')
+            self.assertIn('USB/UDP', rx_usb.description)
+        finally:
+            rx_usb.close()
+
+        cfg['link']['transport'] = 'auto'
+        with contextlib.redirect_stderr(io.StringIO()):
+            rx_auto = open_receiver(cfg)
+        try:
+            self.assertIn('USB/UDP', rx_auto.description)
+        finally:
+            rx_auto.close()
+
 
 class LogTest(unittest.TestCase):
     def test_rotation_keeps_size_bounded(self):

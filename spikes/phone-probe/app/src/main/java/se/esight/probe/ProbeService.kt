@@ -50,19 +50,24 @@ class ProbeService : LifecycleService() {
             putExtra("maxSpeed", c.videoMaxSpeed)
             putExtra("model", c.model.name)
             putExtra("backend", c.backend.name)
+            putExtra("linkMode", c.linkMode.name)
             putExtra("ble", c.bleEnabled)
             putExtra("bleReal", c.bleSendDetections)
         }
 
-        private fun configFromIntent(i: Intent) = ProbeConfig(
-            source = Source.valueOf(i.getStringExtra("source") ?: Source.CAMERA.name),
-            videoUris = i.getStringArrayListExtra("videos")?.map { Uri.parse(it) } ?: emptyList(),
-            videoMaxSpeed = i.getBooleanExtra("maxSpeed", false),
-            model = ModelChoice.valueOf(i.getStringExtra("model") ?: ModelChoice.N640.name),
-            backend = Backend.valueOf(i.getStringExtra("backend") ?: Backend.NPU.name),
-            bleEnabled = i.getBooleanExtra("ble", false),
-            bleSendDetections = i.getBooleanExtra("bleReal", false),
-        )
+        private fun configFromIntent(i: Intent): ProbeConfig {
+            val lm = i.getStringExtra("linkMode")?.let { runCatching { LinkMode.valueOf(it) }.getOrNull() }
+                ?: if (i.getBooleanExtra("ble", false)) LinkMode.BLE else LinkMode.OFF
+            return ProbeConfig(
+                source = Source.valueOf(i.getStringExtra("source") ?: Source.CAMERA.name),
+                videoUris = i.getStringArrayListExtra("videos")?.map { Uri.parse(it) } ?: emptyList(),
+                videoMaxSpeed = i.getBooleanExtra("maxSpeed", false),
+                model = ModelChoice.valueOf(i.getStringExtra("model") ?: ModelChoice.N640.name),
+                backend = Backend.valueOf(i.getStringExtra("backend") ?: Backend.NPU.name),
+                linkMode = lm,
+                bleSendDetections = i.getBooleanExtra("bleReal", false),
+            )
+        }
     }
 
     private val control = Executors.newSingleThreadExecutor { r -> Thread(r, "probe-control") }
@@ -85,7 +90,8 @@ class ProbeService : LifecycleService() {
     @Volatile private var config = ProbeConfig()
     @Volatile private var detector: YoloDetector? = null
     private var source: FrameSource? = null
-    private var ble: BleLink? = null
+    private var piLink: PiLink? = null
+    private var activeLinkMode: LinkMode = LinkMode.OFF
 
     // Accumulators since the last 1 s tick (guarded by statLock).
     private val statLock = Any()
@@ -148,7 +154,7 @@ class ProbeService : LifecycleService() {
             .setOngoing(true)
             .build()
         var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-        if (c.bleEnabled && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+        if (c.linkMode.usesBle && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
         ServiceCompat.startForeground(this, NOTIF_ID, n, types)
@@ -170,7 +176,7 @@ class ProbeService : LifecycleService() {
         val old = config
         val first = detector == null
         config = c
-        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} model ${c.model} backend ${c.backend} conf ${c.confThreshold} ble ${c.bleEnabled} bleReal ${c.bleSendDetections} showLeds ${c.showLeds}")
+        log.event("Config: source ${c.source} videos ${c.videoUris.size} maxSpeed ${c.videoMaxSpeed} model ${c.model} backend ${c.backend} conf ${c.confThreshold} link ${c.linkMode} sendReal ${c.bleSendDetections} showLeds ${c.showLeds}")
 
         val needDetector = first || old.model != c.model || old.backend != c.backend
         val needSource = needDetector || old.source != c.source || old.videoUris != c.videoUris || old.videoMaxSpeed != c.videoMaxSpeed
@@ -214,8 +220,10 @@ class ProbeService : LifecycleService() {
             }
         }
 
-        if (c.bleEnabled && ble == null) startBle()
-        if (!c.bleEnabled && ble != null) stopBle()
+        if (c.linkMode != activeLinkMode) {
+            stopLink()
+            if (c.linkMode.enabled) startLink(c.linkMode)
+        }
     }
 
     private fun runOnMainAndWait(block: () -> Unit) {
@@ -239,7 +247,7 @@ class ProbeService : LifecycleService() {
             append(",\"conf\":").append(c.confThreshold).append(",\"iou\":0.45,\"floor\":").append(TRACE_FLOOR)
             append(",\"source\":\"").append(c.source.name.lowercase()).append("\",\"videos\":").append(c.videoUris.size)
             append(",\"max_speed\":").append(c.videoMaxSpeed)
-            append(",\"ble\":").append(c.bleEnabled).append(",\"ble_real\":").append(c.bleSendDetections)
+            append(",\"ble\":").append(c.bleEnabled).append(",\"link_mode\":\"").append(c.linkMode.name.lowercase()).append("\",\"ble_real\":").append(c.bleSendDetections)
             append(",\"hfov\":").append(se.esight.core.Settings.DEFAULT.hfovDeg).append(",\"leds\":").append(ledCount())
             append(",\"show_leds\":").append(c.showLeds).append('}')
         }
@@ -247,7 +255,7 @@ class ProbeService : LifecycleService() {
         trace.run(line)
     }
 
-    private fun ledCount(): Int = ble?.piStatus?.ledCount?.takeIf { it > 0 } ?: se.esight.core.Settings.DEFAULT.ledCount
+    private fun ledCount(): Int = piLink?.piStatus?.ledCount?.takeIf { it > 0 } ?: se.esight.core.Settings.DEFAULT.ledCount
 
     private fun onClip(index: Int, of: Int, name: String, w: Int, h: Int) {
         clipOf = of; clipName = name
@@ -316,7 +324,7 @@ class ProbeService : LifecycleService() {
             b.append(",\"pts\":").append(if (f.ptsUs >= 0) f.ptsUs / 1000 else -1)
             b.append(",\"lag\":").num(lag, 1).append(",\"pre\":").num(pre, 1).append(",\"inf\":").num(inf, 1).append(",\"post\":").num(post, 1)
             b.append(',').append(se.esight.core.Trace.decisionFields(decision, d.content))
-            b.append(",\"seq\":").append(ble?.currentSeq ?: -1).append('}')
+            b.append(",\"seq\":").append(piLink?.currentSeq ?: -1).append('}')
         }
         return b.toString()
     }
@@ -328,7 +336,7 @@ class ProbeService : LifecycleService() {
         val m = Reports.Mark(
             req, bmp, cx, cy, cw, ch, live, fi, clip, clipOf, clipName, ptsUs,
             trace.ms(), trace.file.name, line, runLine, cands, size, config, ProbeState.stats.value, ledCount(),
-            ble?.currentSeq ?: -1, log.events, (SystemClock.elapsedRealtimeNanos() - req.elapsedNs) / 1_000_000L,
+            piLink?.currentSeq ?: -1, log.events, (SystemClock.elapsedRealtimeNanos() - req.elapsedNs) / 1_000_000L,
             decision,
         )
         val folder = Reports.folderName(m)
@@ -346,20 +354,40 @@ class ProbeService : LifecycleService() {
         }
     }
 
-    // ---------------- BLE ----------------
+    // ---------------- Pi link (BLE / USB / Auto) ----------------
 
-    private fun startBle() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            log.event("BLE: no Bluetooth permission"); return
+    private fun hasBtPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    private fun startLink(mode: LinkMode) {
+        val created: PiLink? = when (mode) {
+            LinkMode.OFF -> null
+            LinkMode.BLE -> {
+                if (!hasBtPermission()) { log.event("BLE: no Bluetooth permission"); null }
+                else BleLink(this) { log.event(it) }
+            }
+            LinkMode.USB -> UsbLink({ log.event(it) })
+            LinkMode.AUTO -> {
+                val blePart = if (hasBtPermission()) BleLink(this) { log.event(it) } else {
+                    log.event("AutoLink: no Bluetooth permission, starting on USB only")
+                    null
+                }
+                val usbPart = UsbLink({ log.event(it) })
+                AutoLink(blePart, usbPart) { log.event(it) }
+            }
         }
-        val b = BleLink(this) { log.event(it) }
-        ble = b
-        b.start()
+        if (created == null) {
+            activeLinkMode = LinkMode.OFF
+            return
+        }
+        activeLinkMode = mode
+        piLink = created
+        created.start()
         var dummyPhase = 0
-        bleTimer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ble-send") }.also { t ->
+        bleTimer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "link-send") }.also { t ->
             t.scheduleAtFixedRate({
                 try {
-                    val link = ble ?: return@scheduleAtFixedRate
+                    val link = piLink ?: return@scheduleAtFixedRate
                     if (!config.bleSendDetections) {
                         // Dummy scene: 8 targets sweeping, 46 bytes, test flag set.
                         dummyPhase = (dummyPhase + 1) % 600
@@ -376,15 +404,16 @@ class ProbeService : LifecycleService() {
                         link.send(dec.wire, test = false)
                     }
                 } catch (t: Throwable) {
-                    log.event("BLE send error: ${t.message}")
+                    log.event("Link send error: ${t.message}")
                 }
             }, 0, 33, TimeUnit.MILLISECONDS)
         }
     }
 
-    private fun stopBle() {
+    private fun stopLink() {
         bleTimer?.shutdownNow(); bleTimer = null
-        ble?.stop(); ble = null
+        piLink?.stop(); piLink = null
+        activeLinkMode = LinkMode.OFF
     }
 
     // ---------------- 1 Hz tick: stats, watchdog, log ----------------
@@ -435,6 +464,8 @@ class ProbeService : LifecycleService() {
                 parts += "bt_audio=$a2dp"; parts += "bt_call=$hfp"
             } else parts += "bt_audio=?"
         } catch (t: Throwable) { parts += "bt=?" }
+        val usbNet = UsbLink.findUsbNet()
+        parts += if (usbNet != null) "usb_tether=true(${usbNet.ifName})" else "usb_tether=false"
         parts += "car_mode=${isCarMode()}"
         return parts.joinToString(" ").also { radiosNow = it }
     }
@@ -478,7 +509,7 @@ class ProbeService : LifecycleService() {
         val headroom = try { power.getThermalHeadroom(10) } catch (_: Throwable) { Float.NaN }
 
         val logNow = ticks % 10 == 0
-        val link = ble
+        val link = piLink
         val bs = link?.snapshot(resetWindow = logNow) ?: BleStats()
         val sendRate = ((bs.sent - lastSent) / dt).toFloat().coerceAtLeast(0f)
         lastSent = bs.sent
@@ -487,7 +518,12 @@ class ProbeService : LifecycleService() {
         if (pi != null && (pi.underVoltageNow || pi.stripError) && ticks % 10 == 0) {
             log.event("Pi reports: undervoltage ${pi.underVoltageNow} strip error ${pi.stripError} throttled ${pi.throttledNow} cpu ${pi.cpuTempC} C")
         }
-        ble?.let { if (ticks % 30 == 0) log.event("link seq=${it.currentSeq} sent=${bs.sent} echoed=${bs.echoed} lost=${bs.lost} state=${bs.state}") }
+        piLink?.let {
+            if (ticks % 30 == 0) log.event(
+                "link mode=${config.linkMode.name.lowercase()} tx=${bs.transport} seq=${it.currentSeq} " +
+                    "sent=${bs.sent} echoed=${bs.echoed} lost=${bs.lost} fb=${bs.fallbacks} state=${bs.state}"
+            )
+        }
         // A press that no frame served (stalled or paused): use the last preview instead.
         Reports.pending.get()?.let { req ->
             if (now - req.elapsedNs > MARK_TIMEOUT_NS && Reports.pending.compareAndSet(req, null)) {
@@ -529,6 +565,7 @@ class ProbeService : LifecycleService() {
                 ble = bs,
                 bleSendRate = sendRate,
                 bleSeq = link?.currentSeq ?: 0,
+                linkMode = config.linkMode.name.lowercase(),
                 piHasStatus = link?.hasStatus ?: false,
                 pi = pi,
                 piAgeMs = piAge,
@@ -554,6 +591,7 @@ class ProbeService : LifecycleService() {
             append(",\"batt_c\":").num(s.batteryTempC, 1).append(",\"batt\":").append(s.batteryPct).append(",\"chg\":").append(s.charging)
             append(",\"screen\":").append(s.screenOn).append(",\"car\":").append(s.carMode)
             append(",\"ble\":").append(TraceLog.q(s.ble.state)).append(",\"ble_sent\":").append(s.ble.sent).append(",\"ble_lost\":").append(s.ble.lost)
+            append(",\"link_tx\":").append(TraceLog.q(s.ble.transport)).append(",\"link_fb\":").append(s.ble.fallbacks)
             append(",\"rtt95\":").num(s.ble.rttP95, 1).append(",\"pi_age\":").append(s.piAgeMs)
             append(",\"pi_lit\":").append(s.pi?.litTargets ?: -1).append(",\"radios\":").append(TraceLog.q(radiosNow)).append(",\"drops\":").append(trace.droppedTotal).append('}')
         }
@@ -578,7 +616,7 @@ class ProbeService : LifecycleService() {
         control.execute {
             val s = synchronized(pipeLock) { source.also { source = null } }
             s?.stop()
-            stopBle()
+            stopLink()
             synchronized(pipeLock) { detector?.close(); detector = null }
             if (startedNs != 0L) {
                 log.event("Probe stopped after ${(SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000_000L} s, $stalls stalls, ${trace.droppedTotal} trace lines dropped")

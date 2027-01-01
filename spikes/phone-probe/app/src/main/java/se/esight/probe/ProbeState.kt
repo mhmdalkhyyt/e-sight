@@ -10,6 +10,19 @@ enum class Source { CAMERA, VIDEO }
 /** Which processor runs the model. NPU falls back to GPU, then CPU, if it fails to load. */
 enum class Backend { NPU, GPU, CPU }
 
+/** How detections reach the Pi LED node. AUTO uses Bluetooth and falls back to USB tethering if BLE drops or slows down. */
+enum class LinkMode(val label: String) {
+    OFF("Off"),
+    BLE("Bluetooth"),
+    USB("USB"),
+    AUTO("Auto"),
+    ;
+
+    val enabled: Boolean get() = this != OFF
+    val usesBle: Boolean get() = this == BLE || this == AUTO
+    val usesUsb: Boolean get() = this == USB || this == AUTO
+}
+
 /** Models shipped in assets/. */
 enum class ModelChoice(val asset: String, val label: String) {
     N640("yolo11n_640_float32.tflite", "YOLO11n 640"),
@@ -30,13 +43,16 @@ data class ProbeConfig(
     val videoMaxSpeed: Boolean = false,
     val model: ModelChoice = ModelChoice.forSize(se.esight.core.Settings.DEFAULT.modelSize),
     val backend: Backend = Backend.NPU,
-    val bleEnabled: Boolean = false,
+    val linkMode: LinkMode = LinkMode.OFF,
     val bleSendDetections: Boolean = false,
     /** From the shared settings file (kotlin/core esight.properties), like the PC runner. */
     val confThreshold: Float = se.esight.core.Settings.DEFAULT.conf,
     /** Debug overlay: write the LED each person maps to and draw the strip (UI only). */
     val showLeds: Boolean = false,
-)
+) {
+    /** True when any Pi link (Bluetooth, USB, or Auto) is enabled. */
+    val bleEnabled: Boolean get() = linkMode.enabled
+}
 
 /** One detected person in model-input pixels (letterboxed square of side [ProbeFrame.size]). */
 typealias Box = se.esight.core.Box
@@ -75,6 +91,7 @@ data class ProbeStats(
     val ble: BleStats = BleStats(),
     val bleSendRate: Float = 0f,
     val bleSeq: Int = 0,
+    val linkMode: String = "off",
     val piHasStatus: Boolean = false,
     val pi: PiStatus? = null,
     val piAgeMs: Long = -1,
@@ -94,6 +111,17 @@ data class BleStats(
     val rttMax: Float = Float.NaN,
     val disconnects: Int = 0,
     val mtu: Int = 0,
+    /** Active transport carrying scenes ("off", "ble", or "usb"). */
+    val transport: String = "off",
+    /** Discovered Pi address when using USB/UDP (e.g. "192.168.42.10:5005"). */
+    val peer: String = "",
+    /** Number of automatic BLE -> USB fallbacks in Auto mode. */
+    val fallbacks: Int = 0,
+    /** Reason for the last automatic transport switch, if any. */
+    val fallbackReason: String = "",
+    /** Individual transport states when in Auto mode. */
+    val bleState: String = "",
+    val usbState: String = "",
 )
 
 /** Shared between the service (writer) and the activity (reader). */

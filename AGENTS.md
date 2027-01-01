@@ -22,7 +22,8 @@ code/                    the Pi's LED node, plus the PC dev simulator in code/de
   esight_config.py       load_config() (fills missing keys from defaults) + create_default_config()
   led_node.py            detection-link messages in -> BearingMapper -> LEDDisplay.show_scene, link watchdog, status reply
   link/                  detection link: protocol.py (v1 scene + Pi status encode/decode, BLE UUIDs), vectors.json (shared test vectors),
-                         udp.py (receiver with echo, sender), ble.py (optional `bless` GATT server, untested on a Pi)
+                         udp.py (receiver with echo + ESIG USB discovery reply, sender), ble.py (optional `bless` GATT server, untested on a Pi),
+                         multi.py (MultiReceiver for `auto` mode: USB/UDP + optional BLE simultaneously)
   esight_log.py          setup_logging(): rotating size-capped log in code/logs/ (stdout/stderr copied), crash + segfault capture,
                          fsync <= 1 s, health line (temp, undervoltage, memory, add_health sources), SIGTERM -> clean exit
   logdump.py             `python3 logdump.py` bundles logs, config, journal, dmesg, throttling into esight-logs-<host>-<UTC>.tar.gz
@@ -55,7 +56,7 @@ The old Python dev simulator (`dev/simulate.py`, `dev/detector.py`, `dev/detecti
 
 1. `esight.py` (run by `run.sh` and `e-sight.service`) starts `led_node.py`, which loads `config.yaml` via `esight_config.load_config` (or `--config`) and applies `--test`, `--debug`, `--transport`, `--port`.
 2. LED controller: `rpi_ws281x.Adafruit_NeoPixel` on the Pi, or `LEDSimulator` in test mode (`led_display.create_strip`). Both expose `begin / numPixels / setPixelColor / show`, and colours are packed `(r<<16)|(g<<8)|b` ints. `LEDDisplay` wraps it: a render thread keeps each LED lit until its hold time ends (with dimmed neighbours) and redraws only on change. After 3 failed strip writes in a row it raises `LEDError` and the program exits non-zero.
-3. A UDP or BLE receiver hands message bytes to `LEDNode.handle` (decode, version check, drop out-of-order `seq` unless the link had timed out, map bearings with `BearingMapper`, `LEDDisplay.show_scene(leds, min(ttl, link.timeout))` which replaces the whole scene). `LEDNode.tick` turns targets off after `link.timeout` without a valid message and shows the idle marker after `link.idle_after`. Once a second the main loop sends `LEDNode.status()` (link, rate, losses, lit LEDs, temperature, undervoltage) back to the detector for its debug screen. Wire format: `docs/detection-link.md`.
+3. A UDP, USB/UDP, BLE, or `auto` (`MultiReceiver`) receiver hands message bytes to `LEDNode.handle` (decode, version check, drop out-of-order `seq` unless the link had timed out, log transport switches in `auto` mode, map bearings with `BearingMapper`, `LEDDisplay.show_scene(leds, min(ttl, link.timeout))` which replaces the whole scene). `LEDNode.tick` turns targets off after `link.timeout` without a valid message and shows the idle marker after `link.idle_after`. Once a second the main loop sends `LEDNode.status()` (link, rate, losses, lit LEDs, temperature, undervoltage) back to the detector for its debug screen. Wire format: `docs/detection-link.md`.
 4. On exit (Ctrl+C, SIGTERM or LED failure) the display is stopped and every LED turned off.
 5. `kotlin/sim` (PC only, launched via `code/dev/clips.cmd` / `clips.sh`) runs video clips through the ONNX export of the phone's YOLO11n model and `kotlin/core` (`Brain`, `Trace`, `Protocol`), prints per-clip and total metrics, writes CSV + `esight-trace v1` JSONL, replays phone traces with `--replay`, and with `--send host[:port]` sends detection-link UDP messages to `led_node.py`.
 

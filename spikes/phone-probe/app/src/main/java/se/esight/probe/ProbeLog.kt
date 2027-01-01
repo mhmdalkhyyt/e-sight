@@ -27,7 +27,7 @@ class ProbeLog(context: Context) {
             "time,uptime_s,source,backend,model,fps,pre_ms,infer_ms,post_ms,delay_ms,persons_max,frames,stalls," +
                 "thermal_status,thermal_headroom,battery_temp_c,battery_pct,charging,screen_on,car_mode," +
                 "ble_state,ble_sent,ble_echoed,ble_lost,ble_busy,ble_rtt_p50_ms,ble_rtt_p95_ms,ble_rtt_max_ms,ble_disconnects," +
-                "ble_send_rate,ble_seq,pi_status_age_ms,pi_flags,pi_last_seq,pi_rx_rate,pi_lost,pi_stale,pi_invalid,pi_cpu_temp_c,pi_lit_targets,pi_uptime_s,clip\n"
+                "ble_send_rate,ble_seq,pi_status_age_ms,pi_flags,pi_last_seq,pi_rx_rate,pi_lost,pi_stale,pi_invalid,pi_cpu_temp_c,pi_lit_targets,pi_uptime_s,clip,link_mode,link_transport,link_fallbacks\n"
         )
     }
 
@@ -55,7 +55,7 @@ class ProbeLog(context: Context) {
             s.pi?.flags?.toString() ?: "", s.pi?.lastSeq?.toString() ?: "", s.pi?.let { f(it.rxRate) } ?: "",
             s.pi?.lost?.toString() ?: "", s.pi?.stale?.toString() ?: "", s.pi?.invalid?.toString() ?: "",
             s.pi?.cpuTempC?.let { f(it) } ?: "", s.pi?.litTargets?.toString() ?: "", s.pi?.uptimeS?.toString() ?: "",
-            s.clip.replace(',', ' '),
+            s.clip.replace(',', ' '), s.linkMode, b.transport, b.fallbacks.toString(),
         ).joinToString(",")
         try {
             FileWriter(csv, true).use { it.write(line + "\n") }

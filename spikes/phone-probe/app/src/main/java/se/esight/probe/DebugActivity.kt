@@ -98,11 +98,27 @@ private object DebugText {
 
         // ---------------- LINK ----------------
         val b = s.ble
-        header("LINK  phone -> Pi (Bluetooth LE)")
+        val linkTitle = when (s.linkMode) {
+            "usb" -> "USB cable"
+            "auto" -> "Auto -> ${b.transport.uppercase(Locale.US)}" + if (b.fallbacks > 0) ", ${b.fallbacks} fallback" else ""
+            "ble" -> "Bluetooth LE"
+            else -> if (b.state == "off") "off" else b.transport.uppercase(Locale.US)
+        }
+        header("LINK  phone -> Pi ($linkTitle)")
         if (b.state == "off") {
-            line(Lvl.NA, "bluetooth test", "off (tick \"Bluetooth link test\" on the main screen)")
+            line(Lvl.NA, "pi link", "off (choose Bluetooth, USB, or Auto in Settings)")
         } else {
-            line(if (b.state == "connected") Lvl.OK else Lvl.BAD, "state", "${b.state}  MTU ${b.mtu}")
+            val detail = when (b.transport) {
+                "usb" -> if (b.peer.isNotEmpty()) "  Pi ${b.peer}" else ""
+                else -> "  MTU ${b.mtu}"
+            }
+            line(if (b.state == "connected") Lvl.OK else Lvl.BAD, "state", "${b.state}$detail")
+            if (s.linkMode == "auto") {
+                line(Lvl.OK, "transports", "BT: ${b.bleState.ifEmpty { "-" }}  |  USB: ${b.usbState.ifEmpty { "-" }}")
+                if (b.fallbacks > 0 || b.fallbackReason.isNotEmpty()) {
+                    line(Lvl.WARN, "fallback", "${b.fallbacks} switch(es), last: ${b.fallbackReason}")
+                }
+            }
             line(when { b.state != "connected" -> Lvl.NA; s.bleSendRate >= 25 -> Lvl.OK; else -> Lvl.WARN },
                 "sending", "${f(s.bleSendRate)} msg/s, seq ${s.bleSeq}")
             val lostPct = if (b.sent > 0) 100f * b.lost / b.sent else Float.NaN
@@ -117,7 +133,7 @@ private object DebugText {
         header("PI  (status the Pi sends once a second)")
         val p = s.pi
         when {
-            b.state == "off" -> line(Lvl.NA, "pi", "unknown, Bluetooth test is off")
+            b.state == "off" -> line(Lvl.NA, "pi", "unknown, Pi link is off")
             b.state != "connected" -> line(Lvl.BAD, "pi", "not connected")
             !s.piHasStatus -> line(Lvl.NA, "pi", "connected, but this Pi software sends no status (spike echo script?)")
             p == null -> line(Lvl.WARN, "pi", "connected, waiting for the first status")

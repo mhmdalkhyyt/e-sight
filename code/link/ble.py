@@ -34,6 +34,7 @@ class BleReceiver:
                                "(pip install bless) or BlueZ is missing") from e
         self.name = name
         self.echo = echo
+        self.source_name = 'ble'
         self.description = f"BLE '{name}' service {BLE_SERVICE_UUID}"
         self._queue = queue.Queue(maxsize=64)
         self._loop = asyncio.new_event_loop()

@@ -90,13 +90,14 @@ class LEDNode:
         self.started = clock()
         self.connected = False
         self.idle = False
+        self.active_transport = 'none'
         self.stats = {'received': 0, 'shown': 0, 'invalid': 0, 'stale': 0, 'version': 0, 'lost': 0}
         self.simulated = bool(config['mode'].get('test'))
         self._rate_t = clock()
         self._rate_shown = 0
         self._bad_versions = set()
 
-    def handle(self, data: bytes) -> bool:
+    def handle(self, data: bytes, transport: Optional[str] = None) -> bool:
         """Apply one message; returns True if it was valid and shown"""
         self.stats['received'] += 1
         now = self.clock()
@@ -126,7 +127,12 @@ class LEDNode:
         self.stats['shown'] += 1
         if not self.connected:
             self.connected = True
-            print(f"\n🔗 Detector connected (seq {scene.seq})")
+            via = f" via {transport}" if transport and transport != 'none' else ""
+            print(f"\n🔗 Detector connected{via} (seq {scene.seq})")
+        if transport and transport != 'none' and transport != self.active_transport:
+            if self.active_transport != 'none':
+                print(f"\n🔀 Link transport -> {transport} (seq {scene.seq})")
+            self.active_transport = transport
         self._set_idle(False)
 
         leds = self.leds_for(scene)
@@ -142,7 +148,7 @@ class LEDNode:
     def health(self) -> str:
         """Link counters for the periodic health line in the log"""
         s = self.stats
-        return (f"link connected={int(self.connected)} seq={self.last_seq} rx={s['received']} "
+        return (f"link connected={int(self.connected)} tx={self.active_transport} seq={self.last_seq} rx={s['received']} "
                 f"shown={s['shown']} lost={s['lost']} stale={s['stale']} invalid={s['invalid']} "
                 f"version={s['version']}")
 
@@ -203,16 +209,31 @@ class LEDNode:
 
 
 def open_receiver(config: dict):
-    """Create the receiver for link.transport ('udp' or 'ble')"""
+    """Create the receiver for link.transport ('udp', 'ble', 'usb', or 'auto')"""
     link = config['link']
     transport = link['transport']
     if transport == 'udp':
         from link.udp import UdpReceiver
         return UdpReceiver(link['udp_host'], int(link['udp_port']), echo=link['echo'])
+    if transport == 'usb':
+        from link.udp import UdpReceiver
+        return UdpReceiver(link['udp_host'], int(link['udp_port']), echo=link['echo'],
+                           label='USB/UDP', source_name='usb')
     if transport == 'ble':
         from link.ble import BleReceiver
         return BleReceiver(link['ble_name'], echo=link['echo'])
-    raise SystemExit(f"Unknown link.transport {transport!r} (use 'udp' or 'ble')")
+    if transport == 'auto':
+        from link.multi import MultiReceiver
+        from link.udp import UdpReceiver
+        receivers = [('usb', UdpReceiver(link['udp_host'], int(link['udp_port']), echo=link['echo'],
+                                         label='USB/UDP', source_name='usb'))]
+        try:
+            from link.ble import BleReceiver
+            receivers.append(('ble', BleReceiver(link['ble_name'], echo=link['echo'])))
+        except RuntimeError as e:
+            print(f"⚠️  BLE unavailable in auto mode ({e}); listening on USB/UDP only", file=sys.stderr)
+        return MultiReceiver(receivers)
+    raise SystemExit(f"Unknown link.transport {transport!r} (use 'udp', 'ble', 'usb', or 'auto')")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -220,7 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--test', action='store_true', help='Simulated LED strip (no hardware required)')
     parser.add_argument('--config', type=str, default='config.yaml', help='Path to config file')
     parser.add_argument('--debug', action='store_true', help='Print every message')
-    parser.add_argument('--transport', choices=['udp', 'ble'], help='Override link.transport')
+    parser.add_argument('--transport', choices=['udp', 'ble', 'usb', 'auto'], help='Override link.transport')
     parser.add_argument('--port', type=int, help='Override link.udp_port')
     return parser
 
@@ -274,7 +295,8 @@ def main(argv=None):
         while True:
             data = receiver.recv(timeout=0.02)
             if data is not None:
-                node.handle(data)
+                tx = getattr(receiver, 'active_transport', getattr(receiver, 'source_name', None))
+                node.handle(data, transport=tx)
             node.tick()
             if time.monotonic() >= next_status:  # status for the phone's debug screen
                 next_status += 1.0
