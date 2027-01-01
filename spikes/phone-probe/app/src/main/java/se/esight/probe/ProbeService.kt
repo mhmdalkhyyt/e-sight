@@ -366,14 +366,14 @@ class ProbeService : LifecycleService() {
                 if (!hasBtPermission()) { log.event("BLE: no Bluetooth permission"); null }
                 else BleLink(this) { log.event(it) }
             }
-            LinkMode.USB -> UsbLink({ log.event(it) })
+            LinkMode.USB -> UsbLink(log = { log.event(it) })
             LinkMode.AUTO -> {
                 val blePart = if (hasBtPermission()) BleLink(this) { log.event(it) } else {
                     log.event("AutoLink: no Bluetooth permission, starting on USB only")
                     null
                 }
-                val usbPart = UsbLink({ log.event(it) })
-                AutoLink(blePart, usbPart) { log.event(it) }
+                val usbPart = UsbLink(log = { log.event(it) })
+                AutoLink(blePart, usbPart, log = { log.event(it) })
             }
         }
         if (created == null) {
