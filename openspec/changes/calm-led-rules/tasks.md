@@ -36,3 +36,11 @@ Base the code work on branch `claude/project-thread-m9vq21` (shared Kotlin core)
 ## Workflow follow-up
 
 - Archive after `split-phone-detector-pi-led` is archived (this change adds to its `detection-link` capability).
+
+## Measurement notes
+
+- 2027-01-01, one clip (`video_0001.mp4`, JAAD, daytime, 600 frames, ONNX 640 on the cloud CPU, no GPS so 50 km/h assumed), `--set policy.mode=all` vs `calm`:
+  mark count changes 34 -> 5, frames with nobody shown 43 -> 1 (the person stays lit through detector gaps), short dropouts 1 -> 0, max marks 2 in both, nobody hidden.
+  LED switches/min 387 -> 408: that counter also counts a mark moving to the next LED as the person walks, so it doesn't measure blinking; use mark count changes.
+  Distances read 4-7 m for the woman: JAAD's camera height and field of view are not the S23+ defaults, so metres on JAAD are not meaningful.
+- Still to do (task 4.2): all 346 clips on the PC (`.\dev\clips.cmd <JAAD folder> --set policy.mode=all`, then `--set policy.mode=calm`) and the crossing-pedestrian check.
