@@ -32,14 +32,11 @@ code/                    the Pi's LED node, plus the PC dev simulator in code/de
   interface.py           standalone hardware LED test: `sudo python3 interface.py <idx> [sec]`
   config.yaml            Pi runtime settings (mode, led, colors, link, calibration, log)
   requirements.txt       Pi deps: PyYAML only (rpi-ws281x and optional bless installed separately)
-  requirements-dev.txt   PC-only deps for the dev simulator (GUI OpenCV, ncnn, ultralytics); never on the Pi
   install.sh             interactive Pi installer (apt deps, venv, pip, optional rpi-ws281x and BlueZ/bless, systemd)
   run.sh                 hardware mode, refuses to run without root
   e-sight.service        systemd unit (root, /home/pi/e-sight/code, venv python, restart on failure)
-  dev/                   PC dev simulator (Python, temporary): simulate.py (video in, LED HUD overlay, --send to the LED node),
-                         hud.py, settings.py (incl. SIM_DEFAULTS for camera/detection/safety), detector.py (NCNN/Ultralytics),
-                         detection_rules.py (old safety filters + box-to-LED mapping), yolo11n_320_ncnn_model/ (old Pi model),
-                         dev.ps1 / dev.cmd / dev.sh launchers, .env.example, README.md
+  dev/                   PC clip runner launchers (clips.cmd, clips.ps1, clips.sh, README.md) for kotlin/sim;
+                         nothing here is needed on the Pi
 kotlin/                  shared Kotlin decision core (core/, used by the phone app via includeBuild) and the windowless
                          PC runner (sim/, launched by code/dev/clips.cmd); OpenSpec change shared-decision-core
 spikes/                  throw-away feasibility tests for the phone + Pi plan (spikes S1/S2)
@@ -52,7 +49,7 @@ docs/                    HISTORY.md (project history, read first), detection-lin
 Orion.prompt             original project brief (Dec 2024)
 ```
 
-The Python simulator's detection parts (`dev/detector.py`, `dev/detection_rules.py`, the 320 model, `SIM_DEFAULTS`) are what is left of the all-on-Pi program. Remove them once the shared Kotlin decision module and its windowless PC test runner work (MK chose on 2026-12-31 to use the phone app itself as the simulator, so there will be no new PC simulator with a window). The last commit with the full all-on-Pi program is `23a919c`.
+The old Python dev simulator (`dev/simulate.py`, `dev/detector.py`, `dev/detection_rules.py`, the 320 NCNN model) has been retired in favour of the shared Kotlin decision core and windowless PC clip runner (`code/dev/clips.cmd`, `kotlin/sim`). MK chose on 2026-12-31 to use the phone app itself as the visual simulator, so there is no new PC simulator with a window. The last commit with the full all-on-Pi program is `23a919c`.
 
 ## How the code works
 
@@ -60,7 +57,7 @@ The Python simulator's detection parts (`dev/detector.py`, `dev/detection_rules.
 2. LED controller: `rpi_ws281x.Adafruit_NeoPixel` on the Pi, or `LEDSimulator` in test mode (`led_display.create_strip`). Both expose `begin / numPixels / setPixelColor / show`, and colours are packed `(r<<16)|(g<<8)|b` ints. `LEDDisplay` wraps it: a render thread keeps each LED lit until its hold time ends (with dimmed neighbours) and redraws only on change. After 3 failed strip writes in a row it raises `LEDError` and the program exits non-zero.
 3. A UDP or BLE receiver hands message bytes to `LEDNode.handle` (decode, version check, drop out-of-order `seq` unless the link had timed out, map bearings with `BearingMapper`, `LEDDisplay.show_scene(leds, min(ttl, link.timeout))` which replaces the whole scene). `LEDNode.tick` turns targets off after `link.timeout` without a valid message and shows the idle marker after `link.idle_after`. Once a second the main loop sends `LEDNode.status()` (link, rate, losses, lit LEDs, temperature, undervoltage) back to the detector for its debug screen. Wire format: `docs/detection-link.md`.
 4. On exit (Ctrl+C, SIGTERM or LED failure) the display is stopped and every LED turned off.
-5. `code/dev/simulate.py` (PC only) plays a video through `dev/detector.create_detector`, `dev/detection_rules.map_detections_to_leds` (min area, edge margin, confidence; `led_idx = int(center_x / width * (count - 1))`) and `LEDDisplay.update` (on video time, with an in-memory strip) and draws the strip over the video. Its camera/detection/safety settings come from `SIM_DEFAULTS` in `dev/settings.py`, overridable with `ESIGHT_*` settings (see `code/dev/README.md`). With `--send host[:port]` it also sends each frame's accepted detections as detection-link messages over UDP (bearing = centre x across `calibration.fov_degrees`) to a running `led_node.py --test`.
+5. `kotlin/sim` (PC only, launched via `code/dev/clips.cmd` / `clips.sh`) runs video clips through the ONNX export of the phone's YOLO11n model and `kotlin/core` (`Brain`, `Trace`, `Protocol`), prints per-clip and total metrics, writes CSV + `esight-trace v1` JSONL, replays phone traces with `--replay`, and with `--send host[:port]` sends detection-link UDP messages to `led_node.py`.
 
 Behaviour is specified in `openspec/specs/` (`person-detection`, `led-hud`, `runtime-config`, `dev-simulator`) plus the delta specs of the open change `split-phone-detector-pi-led`. Those specs are the source of truth for what the system must do.
 
@@ -79,9 +76,9 @@ sudo python3 logdump.py       # bundle logs + system info to share after a crash
 sudo python3 interface.py 30 2  # light LED 30 for 2 s to check wiring
 ```
 
-On a PC (Windows: `.\dev\dev.cmd <video>` or `.\dev\dev.ps1 <video>`; Linux/macOS: `./dev/dev.sh <video>`) the dev simulator creates `.venv-dev`, installs `requirements-dev.txt` and plays the video with the LED HUD drawn on it. Add `--send 127.0.0.1` with `python led_node.py --test` running in another terminal to drive the LED node.
+On a PC (Windows: `.\dev\clips.cmd <video-or-folder>`; Linux/macOS: `./dev/clips.sh <video-or-folder>`) the Kotlin clip runner downloads Java 21 + the ONNX models if missing, builds `kotlin/sim`, and prints per-clip numbers, CSV and `esight-trace v1` JSONL. Add `--with-pi` (or `--send 127.0.0.1 --realtime` with `python3 led_node.py --test` running) to drive the LED node, or `--replay <trace.jsonl>` to re-run a phone trace with changed settings.
 
-There is **no linter config** yet, the only CI workflow builds the phone-probe APK, and the only Python tests are `test_led_node.py` (link, LED node, log rotation). Before claiming a change works, at least run `python3 -m py_compile code/*.py code/link/*.py code/dev/*.py` and the unit tests, and a `dev/simulate.py --headless --output out.mp4 --send 127.0.0.1 <video>` round trip into `led_node.py --test` when you touch the simulator. Say plainly when something was not run on a real Pi.
+There is **no linter config** yet; CI (`.github/workflows/phone-probe.yml`) tests `kotlin/core`, builds `kotlin/sim`, exports models, and builds the phone-probe APK. Python tests are in `test_led_node.py` (link, LED node, log rotation); Kotlin tests are `./gradlew :core:test` in `kotlin/`. Before claiming a change works, run `python3 -m py_compile code/*.py code/link/*.py` and `test_led_node.py` for Pi changes, and `:core:test` / `clips.cmd` for Kotlin changes. Say plainly when something was not run on a real Pi.
 
 ## Conventions
 
@@ -105,10 +102,12 @@ This repo uses [OpenSpec](https://openspec.dev) 2.x. Specs live in `openspec/spe
 - Project-wide constraints for OpenSpec artifacts are in `openspec/config.yaml` (`context`).
 - `.claude/skills/*` are symlinks into `.agents/skills/`. On Windows, if Git checks them out as plain text files, enable `git config core.symlinks true` (needs Developer Mode) and re-checkout, or run `openspec update` to regenerate them. Do not hand-edit generated skill files; run `openspec update` after upgrading the CLI.
 
-## Work in flight (as of 2026-12-31)
+## Work in flight (as of 2027-01-01)
 
-Merged: LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-free ncnn runtime (#7), PC dev simulator (#8), the phone + Pi plan (#12). Closed as obsolete: #4 (Docker), #5 (old detection fix).
+Merged: LED display (#3), NCNN 320 model with newest-frame camera (#6), PyTorch-free ncnn runtime (#7), PC dev simulator (#8), the phone + Pi plan (#12), Pi LED node + logs + status (#13), removal of all-on-Pi code (#15). Closed as obsolete: #4 (Docker), #5 (old detection fix).
 
-- OpenSpec change `split-phone-detector-pi-led` (not archived): step 3, the Pi LED node, is PR #13; the phone test app and BLE spikes (steps 1-2) are PR #14. Step 6 (removing the all-on-Pi code) started early, in the PR stacked on #13; the Python simulator's detection parts stay until the shared Kotlin decision module and the windowless PC test runner work. The phone app is the simulator from now on (it plays clips, shows target LEDs and saves logs).
+- OpenSpec change `split-phone-detector-pi-led` (not archived): Pi LED node (#13) and all-on-Pi cleanup (#15) are merged; the phone test app and BLE spikes (steps 1-2) are open in PR #14.
+- OpenSpec change `shared-decision-core`: `kotlin/core` and `kotlin/sim` (Windows PC runner verified on `video_0001.mp4`), phone app using `Trace.decisionFields`, and retirement of the old Python simulator.
+- OpenSpec change `calm-led-rules` (draft PR #16): planned tracker, distance/urgency, wire v2, Pi levels/fade.
 - The LED node, the log and the BLE transport have not run on a real Pi yet. Nothing of the old all-on-Pi speed work was ever measured on a Pi.
 - A Rust rewrite was ruled out on 2026-12-31; don't propose it again.

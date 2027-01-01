@@ -143,13 +143,13 @@ python3 led_node.py --test --debug    # strip drawn in the console, listens on U
 
 ### Feeding it from a PC
 
-On the PC, the dev simulator plays a video and sends detections like the phone would (see [code/dev/README.md](code/dev/README.md)):
+On the PC, the Kotlin clip runner plays a video through the phone app's shared decision core and sends detections over UDP (see [code/dev/README.md](code/dev/README.md)):
 
 ```powershell
-.\dev\dev.cmd drive.mp4 --send 192.168.1.20   # the Pi's address on the same Wi-Fi
+.\dev\clips.cmd drive.mp4 --send 192.168.1.20 --realtime   # the Pi's address on the same Wi-Fi
 ```
 
-Stop the simulator and the strip goes dark within `link.timeout`, then shows the idle marker.
+Stop the runner and the strip goes dark within `link.timeout`, then shows the idle marker.
 
 ### Start on boot
 

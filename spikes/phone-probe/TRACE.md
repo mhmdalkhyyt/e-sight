@@ -12,13 +12,13 @@ Coordinates: `[x1, y1, x2, y2]` as 0..1 of the picture **without** the letterbox
 |---|------|--------|
 | `run` | each (re)start of the pipeline, and at the top of each rotated part | `v`, `src` ("phone"; the PC runner writes "pc"), `utc`, `app`, `vc`, `device`, `android`, `model`, `model_file`, `imgsz`, `backend` (used), `backend_wanted`, `conf` (shown threshold), `iou`, `floor`, `source` (camera/video), `videos`, `max_speed`, `ble`, `ble_real`, `hfov`, `leds`, `show_leds` |
 | `clip` | a video clip starts | `clip` (0-based index), `of`, `name`, `w`, `h` |
-| `f` | every processed frame | `clip` (-1 = camera), `fi` (frame number in the clip, counting skipped frames; camera: since start), `pts` (video position in ms; camera: sensor time in ms), `lag` (capture or decode to result, ms), `pre`, `inf`, `post` (ms per stage), `det` (every candidate after NMS down to `floor`: `[x1,y1,x2,y2,conf]`; shown = `conf >= run.conf`), `led` (uncalibrated LED estimate `int(cx*(leds-1))` of each shown box, in order), `seq` (last Bluetooth message number sent, -1 if off) |
+| `f` | every processed frame | `clip` (-1 = camera), `fi` (frame number in the clip, counting skipped frames; camera: since start), `pts` (video position in ms; camera: sensor time in ms), `lag` (capture or decode to result, ms), `pre`, `inf`, `post` (ms per stage), `det` (every candidate after NMS down to `floor`, best first: `[x1,y1,x2,y2,conf,"fate"]`, where `fate` is `"shown"`, `"low"`, `"max_det"` or `"policy:<reason>"`), `led` (uncalibrated LED estimate `int(cx*(leds-1))` of each shown target, in target order), `tg` (shown targets, nearest to straight ahead first: `[det_index, track_id, bearing_deg, width_deg, led_est]`), `seq` (last Bluetooth message number sent, -1 if off) |
 | `s` | once a second | `fps`, `pre`, `inf`, `post`, `lag`, `frames`, `stalls`, `stalled`, `thermal` (0..6), `headroom`, `batt_c`, `batt`, `chg`, `screen`, `car`, `ble`, `ble_sent`, `ble_lost`, `rtt95`, `pi_age`, `pi_lit`, `radios` (Wi-Fi, Bluetooth audio, car mode), `drops` |
 | `mark` | "Something's wrong here" was pressed | `clip`, `fi`, `pts`, `live` (false = no new frame came, the last one was used), `utc_ms`, `report` (folder name) |
 | `drop` | lines were lost | `n`, `total` |
 | `stop` | detection stopped | `utc` |
 
-Planned in the shared-core merge (versionCode 8): each `det` entry gets a 6th element, its fate (`"shown"`, `"low"`, `"max_det"` or `"policy:<reason>"`), and `f` gets `tg` (`[det_index, track_id, bearing_deg, width_deg, led_est]`). Readers should ignore fields they don't know.
+Both the phone app (versionCode 9+) and the PC runner write `det`, `led`, and `tg` through the shared core (`Trace.decisionFields`). Readers should ignore fields they don't know.
 
 `fi`/`clip`/`pts` identify a frame in a clip exactly, so the PC runner can replay a trace through the same code with other settings (any `conf` above `floor` replays exactly). The Bluetooth `seq` matches `link seq=` in the phone and Pi logs.
 

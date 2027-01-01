@@ -12,6 +12,7 @@
 # models from the phone-probe-latest GitHub release (using this PC's GitHub sign-in), and builds
 # the runner with Gradle (a few minutes). Results go to code\dev\out\ (CSV + trace).
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12  # Windows PowerShell 5.1 default is older
 $code = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent $code
 $kotlin = Join-Path $repo "kotlin"
@@ -19,31 +20,45 @@ $models = Join-Path $kotlin "models"
 $outDir = Join-Path $PSScriptRoot "out"
 $Repo = "mhmdalkhyyt/e-sight"
 
-# --- Java 17+ ------------------------------------------------------------------------------
+# --- Java 17..23 JDK (Gradle 8.11 needs a JDK with javac, up to Java 23) --------------------
 function Get-JavaMajor($javaExe) {
+    $prev = $ErrorActionPreference
     try {
+        $ErrorActionPreference = "Continue"
         $v = & $javaExe -version 2>&1 | Select-Object -First 1
         if ("$v" -match '"(\d+)') { return [int]$Matches[1] }
-    } catch {}
+    } catch {} finally {
+        $ErrorActionPreference = $prev
+    }
     return 0
 }
+function Test-JdkHome($dir) {
+    if (-not $dir) { return $false }
+    $javaExe = Join-Path $dir "bin\java.exe"
+    $javacExe = Join-Path $dir "bin\javac.exe"
+    if (-not ((Test-Path $javaExe) -and (Test-Path $javacExe))) { return $false }
+    $major = Get-JavaMajor $javaExe
+    return ($major -ge 17 -and $major -le 23)
+}
 $javaHome = $null
-if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME "bin\java.exe")) -and (Get-JavaMajor (Join-Path $env:JAVA_HOME "bin\java.exe")) -ge 17) {
+if (Test-JdkHome $env:JAVA_HOME) {
     $javaHome = $env:JAVA_HOME
-} elseif ((Get-Command java -ErrorAction SilentlyContinue) -and (Get-JavaMajor "java") -ge 17) {
-    $javaHome = Split-Path -Parent (Split-Path -Parent (Get-Command java).Source)
-} else {
+} elseif (Get-Command java -ErrorAction SilentlyContinue) {
+    $candidate = Split-Path -Parent (Split-Path -Parent (Get-Command java).Source)
+    if (Test-JdkHome $candidate) { $javaHome = $candidate }
+}
+if (-not $javaHome) {
     $jdkRoot = Join-Path $env:LOCALAPPDATA "e-sight\jdk"
-    $found = Get-ChildItem $jdkRoot -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName "bin\java.exe") } | Select-Object -First 1
+    $found = Get-ChildItem $jdkRoot -Directory -ErrorAction SilentlyContinue | Where-Object { Test-JdkHome $_.FullName } | Select-Object -First 1
     if (-not $found) {
-        Write-Host "No Java 17+ found. Downloading a Java 21 runtime (Eclipse Temurin, ~190 MB) into $jdkRoot ..."
+        Write-Host "No JDK 17-23 found. Downloading a Java 21 JDK (Eclipse Temurin, ~190 MB) into $jdkRoot ..."
         New-Item -ItemType Directory -Force $jdkRoot | Out-Null
         $zip = Join-Path $jdkRoot "jdk.zip"
         $ProgressPreference = "SilentlyContinue"
         Invoke-WebRequest -UseBasicParsing -Uri "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jdk/hotspot/normal/eclipse" -OutFile $zip
         Expand-Archive -Force $zip $jdkRoot
         Remove-Item $zip
-        $found = Get-ChildItem $jdkRoot -Directory | Where-Object { Test-Path (Join-Path $_.FullName "bin\java.exe") } | Select-Object -First 1
+        $found = Get-ChildItem $jdkRoot -Directory | Where-Object { Test-JdkHome $_.FullName } | Select-Object -First 1
         if (-not $found) { throw "Java download did not unpack as expected in $jdkRoot" }
     }
     $javaHome = $found.FullName
@@ -87,7 +102,7 @@ if ($needed -and -not ($args -contains "--replay")) {
     } else { Write-Host "No GitHub sign-in found on this PC (gh or Git), so the models can't be downloaded." }
     if (-not (Test-Path (Join-Path $models "yolo11n_640.onnx"))) {
         $py = Join-Path $code ".venv-dev\Scripts\python.exe"
-        if (-not (Test-Path $py)) { throw "No model and no code\.venv-dev to export one. Run .\dev\dev.cmd once (it creates the venv), or sign in to GitHub (gh auth login), then try again." }
+        if (-not (Test-Path $py)) { throw "No model found in $models. Sign in to GitHub (gh auth login or Git credential manager) so clips.cmd can download them from phone-probe-latest, or export them with kotlin\tools\export_onnx.py." }
         Write-Host "Exporting the models with code\.venv-dev (Ultralytics) ..."
         & $py -m pip install --quiet "onnx>=1.17"
         & $py (Join-Path $kotlin "tools\export_onnx.py") $models
@@ -100,8 +115,15 @@ $rest = New-Object System.Collections.Generic.List[string]
 $withPi = $false
 foreach ($a in $args) { if ($a -eq "--with-pi") { $withPi = $true } else { $rest.Add([string]$a) } }
 if ($withPi) {
-    $py = Join-Path $code ".venv-dev\Scripts\python.exe"
-    if (-not (Test-Path $py)) { throw "--with-pi needs code\.venv-dev; run .\dev\dev.cmd once to create it." }
+    $py = @(
+        (Join-Path $code "venv\Scripts\python.exe"),
+        (Join-Path $code ".venv-dev\Scripts\python.exe")
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $py) {
+        $cmd = Get-Command python -ErrorAction SilentlyContinue
+        if ($cmd) { $py = $cmd.Source }
+    }
+    if (-not $py) { throw "--with-pi needs Python with PyYAML (pip install -r code\requirements.txt)." }
     Write-Host "Starting the LED node (led_node.py --test) in its own window ..."
     Start-Process -FilePath $py -ArgumentList "led_node.py", "--test" -WorkingDirectory $code
     Start-Sleep -Seconds 2

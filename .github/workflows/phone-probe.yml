@@ -61,7 +61,7 @@ jobs:
 
       - name: Build APK
         run: |
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk out/esight-probe.apk
           ls -la out
