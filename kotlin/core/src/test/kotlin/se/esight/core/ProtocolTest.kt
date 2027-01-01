@@ -1,13 +1,13 @@
-package se.esight.probe
+package se.esight.core
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Checks the Kotlin encoder/decoder against the shared vectors from code/link/vectors.json (PR #13). */
+/** Checks the Kotlin encoder/decoder against the shared vectors from code/link/vectors.json , the same file the Pi tests use. */
 class ProtocolTest {
-    private val json = JSONObject(javaClass.classLoader!!.getResource("vectors.json")!!.readText())
+    private val json = JSONObject(java.io.File(System.getProperty("esight.vectors")).readText())
 
     private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }

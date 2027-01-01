@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - "spikes/phone-probe/**"
+      - "kotlin/**"
       - ".github/workflows/phone-probe.yml"
   workflow_dispatch:
 
@@ -34,7 +35,9 @@ jobs:
         id: models
         uses: actions/cache@v4
         with:
-          path: spikes/phone-probe/app/src/main/assets/*.tflite
+          path: |
+            spikes/phone-probe/app/src/main/assets/*.tflite
+            spikes/phone-probe/build/onnx/*.onnx
           key: yolo11n-litert-${{ hashFiles('spikes/phone-probe/tools/export_models.py', 'spikes/phone-probe/tools/requirements-export.txt') }}
 
       - uses: actions/setup-python@v5
@@ -51,6 +54,10 @@ jobs:
           python tools/export_models.py
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test the shared core (kotlin/core) and build the PC runner
+        working-directory: kotlin
+        run: ./gradlew --no-daemon :core:test :sim:installDist
 
       - name: Build APK
         run: |
@@ -69,7 +76,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete phone-probe-latest --yes --cleanup-tag || true
-          gh release create phone-probe-latest out/esight-probe.apk \
+          cp app/src/main/assets/*.tflite build/onnx/*.onnx out/
+          gh release create phone-probe-latest out/esight-probe.apk out/*.tflite out/*.onnx \
             --prerelease --target "${GITHUB_SHA}" \
             --title "Phone probe test app (latest build)" \
             --notes "Throw-away test app for spikes S1/S2, built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Install steps: spikes/phone-probe/README.md"

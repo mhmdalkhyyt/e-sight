@@ -373,8 +373,7 @@ class OverlayView(context: Context) : View(context) {
          * Same mapping as today's Pi code (detection.py): LED = int(centre_x / width * (count - 1)).
          * The Pi will own the real, calibrated mapping; this is the uncalibrated estimate.
          */
-        fun estimateLed(centerXNorm: Float, count: Int = 60): Int =
-            (centerXNorm.coerceIn(0f, 1f) * (count - 1)).toInt()
+        fun estimateLed(centerXNorm: Float, count: Int = 60): Int = se.esight.core.Brain.estimateLed(centerXNorm, count)
     }
 
     override fun onDraw(canvas: Canvas) {

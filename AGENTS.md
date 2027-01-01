@@ -40,6 +40,8 @@ code/                    the Pi's LED node, plus the PC dev simulator in code/de
                          hud.py, settings.py (incl. SIM_DEFAULTS for camera/detection/safety), detector.py (NCNN/Ultralytics),
                          detection_rules.py (old safety filters + box-to-LED mapping), yolo11n_320_ncnn_model/ (old Pi model),
                          dev.ps1 / dev.cmd / dev.sh launchers, .env.example, README.md
+kotlin/                  shared Kotlin decision core (core/, used by the phone app via includeBuild) and the windowless
+                         PC runner (sim/, launched by code/dev/clips.cmd); OpenSpec change shared-decision-core
 spikes/                  throw-away feasibility tests for the phone + Pi plan (spikes S1/S2)
   phone-probe/           Android test app (Kotlin), also MK's simulator: YOLO11n on S23+ NPU/GPU/CPU from camera
                          or video playlists, LED targets, heat/stall/BLE logging, per-frame trace and

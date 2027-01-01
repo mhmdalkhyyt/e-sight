@@ -14,6 +14,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import se.esight.core.Content
+import se.esight.core.Letterbox
+import se.esight.core.YoloDecoder
 
 /**
  * YOLO11n person detector on LiteRT (TensorFlow Lite).
@@ -22,6 +25,9 @@ import java.nio.channels.FileChannel
  * input (no intermediate bitmap), runs the model on the requested [Backend] and returns person
  * boxes in model-input pixels. Works with NCHW or NHWC float inputs and a [1, 84, N] output whose
  * box coordinates are normalised (0..1) or in pixels.
+ *
+ * Letterbox geometry and decoding come from the shared core (kotlin/core), so the PC runner feeds
+ * and reads its copy of the model the same way.
  */
 class YoloDetector(context: Context, val model: ModelChoice, requested: Backend, private val log: (String) -> Unit) {
 
@@ -32,7 +38,7 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
     private val nchw: Boolean
     private val input: ByteBuffer
     private val output: ByteBuffer
-    private val numAnchors: Int
+    val numAnchors: Int
     private val numChannels: Int
     private val outFloats: FloatArray
 
@@ -48,6 +54,9 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
     @Volatile var contentW = 1f; private set
     @Volatile var contentY0 = 0f; private set
     @Volatile var contentH = 1f; private set
+
+    /** The picture inside the letterboxed input, for the shared core. */
+    val content: Content get() = Content(contentX0, contentY0, contentW, contentH)
 
     init {
         val modelBuf = loadAsset(context, model.asset)
@@ -179,19 +188,18 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
         val w = crop.width(); val h = crop.height()
         val upW = if (rotation % 180 == 0) w else h
         val upH = if (rotation % 180 == 0) h else w
-        val scale = size.toFloat() / maxOf(upW, upH)
-        val nw = Math.round(upW * scale); val nh = Math.round(upH * scale)
-        val padX = (size - nw) / 2; val padY = (size - nh) / 2
-        contentX0 = padX.toFloat(); contentW = nw.toFloat()
-        contentY0 = padY.toFloat(); contentH = nh.toFloat()
+        val lb = Letterbox(upW, upH, size) // shared geometry: same pixels as the PC runner picks
+        contentX0 = lb.padX.toFloat(); contentW = lb.contentW.toFloat()
+        contentY0 = lb.padY.toFloat(); contentH = lb.contentH.toFloat()
         yIdx = IntArray(size * size) { -1 }
         uvIdx = IntArray(size * size)
+        val xs = IntArray(size) { lb.srcX(it) }
         for (oy in 0 until size) {
-            val ry = ((oy - padY + 0.5f) / scale).toInt()
-            if (oy < padY || oy >= padY + nh || ry >= upH) continue
+            val ry = lb.srcY(oy)
+            if (ry < 0) continue
             for (ox in 0 until size) {
-                val rx = ((ox - padX + 0.5f) / scale).toInt()
-                if (ox < padX || ox >= padX + nw || rx >= upW) continue
+                val rx = xs[ox]
+                if (rx < 0) continue
                 // Upright (rx, ry) back to the stored (sx, sy) for a clockwise rotation.
                 val sx: Int; val sy: Int
                 when (rotation) {
@@ -214,42 +222,16 @@ class YoloDetector(context: Context, val model: ModelChoice, requested: Backend,
         interpreter.run(input, output)
     }
 
-    /** Decode person boxes (class 0) above [conf], with NMS. Coordinates in model-input pixels. */
-    fun postprocess(conf: Float, iou: Float = 0.45f, maxDet: Int = 50): List<Box> {
+    /** The last raw output ([1, 84, N], channel-major), for the shared core's Brain. Valid until the next [infer]. */
+    fun rawOutput(): FloatArray {
         output.rewind()
         output.asFloatBuffer().get(outFloats)
-        val n = numAnchors
-        val cand = ArrayList<Box>()
-        val personRow = 4 * n
-        var normalized = true
-        for (i in 0 until n) {
-            val s = outFloats[personRow + i]
-            if (s < conf) continue
-            val cx = outFloats[i]; val cy = outFloats[n + i]; val w = outFloats[2 * n + i]; val h = outFloats[3 * n + i]
-            if (cx > 2f || cy > 2f) normalized = false
-            cand.add(Box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, s))
-        }
-        val k = if (normalized) size.toFloat() else 1f
-        val scaled = if (k == 1f) cand else cand.map { Box(it.x1 * k, it.y1 * k, it.x2 * k, it.y2 * k, it.conf) }
-        return nms(scaled.sortedByDescending { it.conf }, iou, maxDet)
+        return outFloats
     }
 
-    private fun nms(sorted: List<Box>, iouThr: Float, maxDet: Int): List<Box> {
-        val keep = ArrayList<Box>()
-        for (b in sorted) {
-            if (keep.size >= maxDet) break
-            if (keep.none { iou(it, b) > iouThr }) keep.add(b)
-        }
-        return keep
-    }
-
-    private fun iou(a: Box, b: Box): Float {
-        val ix = maxOf(0f, minOf(a.x2, b.x2) - maxOf(a.x1, b.x1))
-        val iy = maxOf(0f, minOf(a.y2, b.y2) - maxOf(a.y1, b.y1))
-        val inter = ix * iy
-        val union = (a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter
-        return if (union <= 0f) 0f else inter / union
-    }
+    /** Decode person boxes (class 0) above [conf], with NMS (shared core decoder). Coordinates in model-input pixels. */
+    fun postprocess(conf: Float, iou: Float = 0.45f, maxDet: Int = 50): List<Box> =
+        YoloDecoder.decode(rawOutput(), numAnchors, size, conf, iou, maxDet)
 
     companion object {
         fun loadAsset(context: Context, name: String): MappedByteBuffer {
